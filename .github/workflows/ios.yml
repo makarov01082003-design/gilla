@@ -33,16 +33,16 @@ jobs:
 
       - name: Landscape only + motion permission text
         run: |
-          P=ios/App/App/Info.plist
-          /usr/libexec/PlistBuddy -c «Delete :UISupportedInterfaceOrientations» $P || true
-          /usr/libexec/PlistBuddy -c «Add :UISupportedInterfaceOrientations array» $P
-          /usr/libexec/PlistBuddy -c «Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationLandscapeLeft» $P
-          /usr/libexec/PlistBuddy -c «Add :UISupportedInterfaceOrientations:1 string UIInterfaceOrientationLandscapeRight» $P
-          /usr/libexec/PlistBuddy -c «Delete :UISupportedInterfaceOrientations~ipad» $P || true
-          /usr/libexec/PlistBuddy -c «Add :UISupportedInterfaceOrientations~ipad array» $P
-          /usr/libexec/PlistBuddy -c «Add :UISupportedInterfaceOrientations~ipad:0 string UIInterfaceOrientationLandscapeLeft» $P
-          /usr/libexec/PlistBuddy -c «Add :UISupportedInterfaceOrientations~ipad:1 string UIInterfaceOrientationLandscapeRight» $P
-          /usr/libexec/PlistBuddy -c «Add :NSMotionUsageDescription string Гироскоп нужен для управления камерой» $P || true
+          python3 - <<‘PY’
+          import plistlib
+          p = ‘ios/App/App/Info.plist’
+          d = plistlib.load(open(p, ‘rb’))
+          land = [‘UIInterfaceOrientationLandscapeLeft’, ‘UIInterfaceOrientationLandscapeRight’]
+          d[‘UISupportedInterfaceOrientations’] = land
+          d[‘UISupportedInterfaceOrientations~ipad’] = land
+          d[‘NSMotionUsageDescription’] = ‘Gyroscope is used to control the camera’
+          plistlib.dump(d, open(p, ‘wb’))
+          PY
 
       - name: Build unsigned app
         working-directory: ios/App
