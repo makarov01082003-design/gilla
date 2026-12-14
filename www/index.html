@@ -175,6 +175,18 @@
             cursor: pointer;
         }
 
+        /* Чат: панель всегда целиком на экране */
+        #emote-panel { top: 8px !important; bottom: auto !important; left: 50% !important; right: auto !important; transform: translateX(-50%);
+            max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+        #chat-messages { max-height: 4.5rem !important; }
+        #chat-feed { position: fixed; top: 60px; left: 10px; z-index: 24; pointer-events: none; display: flex; flex-direction: column; gap: 3px; max-width: min(46vw, 330px); }
+        #chat-feed .m { background: rgba(2,6,23,.62); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 10px; transition: opacity .6s; word-break: break-word; }
+        #chat-feed .m b { color: #34d399; }
+        /* Голос */
+        #btn-voice { touch-action: none; }
+        #btn-voice.active { background: rgba(217,70,239,.85); color: #fff; border-color: #f5d0fe; }
+        #btn-voice.talking { box-shadow: 0 0 0 4px rgba(250,232,255,.55), 0 0 22px rgba(217,70,239,.9); }
+        .voice-mode.sel { border-color: #e879f9; background: rgba(192,38,211,.25); }
         /* Только горизонтальный формат */
         #rotate-lock { display: none; position: fixed; inset: 0; z-index: 99999; background: #020617; color: #fff;
             flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; }
@@ -195,7 +207,7 @@
     </style>
 </head>
 <body>
-    <div id="hop-combo" style="position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:25;pointer-events:none;display:none;font-weight:900;font-size:20px;color:#fde047;text-shadow:0 2px 8px #000"></div>
+    <div id="chat-feed"></div>
     <div id="rotate-lock"><div class="ph">📱</div><div style="font-weight:900;font-size:20px">Переверните телефон</div><div style="color:#94a3b8;font-size:13px">GILLA 3D играется только в горизонтальном положении</div></div>
     <!-- 3D Сцена -->
     <canvas id="game-canvas"></canvas>
@@ -253,6 +265,7 @@
     <button id="btn-turn-right" type="button" class="fixed z-30 glass-hud text-white w-12 h-11 rounded-2xl font-black text-base flex items-center justify-center border border-white/15 transition" style="right:16px;bottom:176px">↻</button>
     <button id="btn-grab-left" type="button" class="fixed z-30 glass-hud text-orange-200 px-3 h-14 rounded-2xl font-black text-xs flex items-center justify-center gap-1 border border-orange-400/40 transition" style="left:16px;bottom:240px">✊ <span id="grab-label-l">Хват Л</span></button>
     <button id="btn-grab-right" type="button" class="fixed z-30 glass-hud text-orange-200 px-3 h-14 rounded-2xl font-black text-xs flex items-center justify-center gap-1 border border-orange-400/40 transition" style="right:16px;bottom:240px">✊ <span id="grab-label-r">Хват П</span></button>
+    <button id="btn-voice" type="button" class="fixed z-30 glass-hud text-fuchsia-200 px-3 h-12 rounded-2xl font-black text-xs flex items-center justify-center gap-1 border border-fuchsia-400/40 transition" style="left:170px;bottom:176px">🎤 <span>Голос</span></button>
 
 
 
@@ -406,6 +419,20 @@
                         🎯 Центр
                     </button>
                 </div>
+            </div>
+
+            <!-- Голосовой чат -->
+            <div class="bg-black/45 rounded-2xl p-4 border border-white/10 mb-4">
+                <div class="text-xs sm:text-sm font-extrabold text-fuchsia-300 mb-2.5">🎙️ Голосовой чат <span class="text-[10px] font-semibold text-slate-400">(онлайн-комната; кнопка 🎤 в игре, на ПК — удерживай V)</span></div>
+                <div id="voice-modes" class="grid grid-cols-3 gap-2">
+                    <button type="button" data-mode="normal" class="voice-mode rounded-xl border border-white/15 bg-slate-900/80 px-2 py-2 text-xs font-bold text-white">🙂 Обычный</button>
+                    <button type="button" data-mode="gorilla" class="voice-mode rounded-xl border border-white/15 bg-slate-900/80 px-2 py-2 text-xs font-bold text-white">🦍 Горилла</button>
+                    <button type="button" data-mode="demon" class="voice-mode rounded-xl border border-white/15 bg-slate-900/80 px-2 py-2 text-xs font-bold text-white">😈 Демон</button>
+                    <button type="button" data-mode="chipmunk" class="voice-mode rounded-xl border border-white/15 bg-slate-900/80 px-2 py-2 text-xs font-bold text-white">🐿️ Бурундук</button>
+                    <button type="button" data-mode="robot" class="voice-mode rounded-xl border border-white/15 bg-slate-900/80 px-2 py-2 text-xs font-bold text-white">🤖 Робот</button>
+                    <button type="button" data-mode="echo" class="voice-mode rounded-xl border border-white/15 bg-slate-900/80 px-2 py-2 text-xs font-bold text-white">🌀 Эхо</button>
+                </div>
+                <div class="flex items-center gap-2 mt-3 text-[11px] text-slate-300">Громкость игроков <input id="voice-vol" type="range" min="0" max="2" step="0.1" value="1" class="gilla-slider flex-1"></div>
             </div>
 
             <!-- Раскладка кнопок -->
@@ -903,6 +930,7 @@ function fitCamera() {
 fitCamera();
 
 window.addEventListener('resize', () => {
+    if (document.activeElement && document.activeElement.id === 'chat-input') return;
     fitCamera();
     renderer.setSize(window.innerWidth, window.innerHeight);
 });
@@ -1220,7 +1248,7 @@ function tower(x, z, H = 15) {
 function decorJungle() {
     const R = mulberry32(5150);
     const used = [[-14, 6], [14, 5], [-12, 22], [13, 21], [0, 29], [-23, -4], [22, -6], [-18, 14], [18, 13], [0, 14]];
-    const zones = [[28, -32, 14], [-32, -26, 10], [-46, -26, 6]];
+    const zones = [[28, -32, 14], [-32, -26, 10], [-46, -26, 6], [58, 28, 16], [-70, -20, 12], [28, -56, 6], [28, -70, 6], [28, -82, 5]];
     const ok = (x, z, r = 7) => !(x > -12 && x < 12 && z > -18 && z < 9) && Math.abs(x) < 84 && Math.abs(z) < 84
         && used.every(u => Math.hypot(u[0] - x, u[1] - z) > r) && zones.every(q => Math.hypot(q[0] - x, q[1] - z) > q[2]);
     // стены-скалы по периметру и горы на горизонте
@@ -1294,6 +1322,10 @@ function buildBackrooms() {
     const inHall = (x, z) => x >= 8 && x <= 10 && z >= 2 && z <= 4;
     for (let z = 2; z <= 4; z++) for (let x = 8; x <= 10; x++) { const c = W[x + z * N]; if (x < 10) c.e = 0; if (z < 4) c.s = 0; }
     for (let z = 2; z <= 5; z++) for (let x = 8; x <= 11; x++) addBoxCollider(off + x * C, H / 2, off + z * C, 0.9, H, 0.9, 'concrete', mats.concrete, false, H);
+    // Офисный блок (клетки 1..4 × 8..11) и тёмный зал без света (клетки 1..3 × 1..3) — без внутренних стен
+    for (let z = 8; z <= 11; z++) for (let x = 1; x <= 4; x++) { const c = W[x + z * N]; if (x < 4) c.e = 0; if (z < 11) c.s = 0; }
+    for (let z = 1; z <= 3; z++) for (let x = 1; x <= 3; x++) { const c = W[x + z * N]; if (x < 3) c.e = 0; if (z < 3) c.s = 0; }
+    for (let z = 1; z <= 4; z++) for (let x = 1; x <= 4; x++) if ((x + z) % 2 === 0) addBoxCollider(off + x * C, H / 2, off + z * C, 0.8, H, 0.8, 'concrete', mats.concrete, false, H);
 
     const S = N * C + 2;
     addBoxCollider(0, -0.5, 0, S, 1, S, 'concrete', mats.carpet, false, 3);
@@ -1310,13 +1342,14 @@ function buildBackrooms() {
         if (c.s) wallH(cx, off + (z + 1) * C, wm);
         if (c.e) wallV(off + (x + 1) * C, cz, wm);
         const roll = R();
-        if (roll < 0.74) {
+        const darkHall = x >= 1 && x <= 3 && z >= 1 && z <= 3;
+        if (roll < 0.74 && !darkHall) {
             const f = roll >= 0.6, mat = f ? mats.lightPanel.clone() : mats.lightPanel;
             if (f) flick.push(mat);
             deco(new THREE.BoxGeometry(1.7, 0.06, 0.55), mat, cx, H - 0.02, cz);
         }
         const spawnCell = x === 6 && z === 6, p = R();
-        if (!spawnCell && !inHall(x, z)) {
+        if (!spawnCell && !inHall(x, z) && !(x >= 1 && x <= 4 && z >= 8 && z <= 11)) {
             if (p < 0.06) addBoxCollider(cx + (R() - 0.5) * 1.2, 1.5, cz + (R() - 0.5) * 1.2, 0.9, 3, 0.9, 'concrete', mats.wallpaper, false, H);
             else if (p < 0.13) { addBoxCollider(cx, 0.4, cz, 1.7, 0.8, 0.8, 'wood', mats.bark, false, 2); addBoxCollider(cx + 0.2, 0.25, cz + 0.9, 0.5, 0.5, 0.5, 'wood', mats.bark, false, 2); }
             else if (p < 0.2) { addBoxCollider(cx, 0.55, cz, 1.1, 1.1, 1.1, 'wood', mats.bark, false, 2); if (R() < 0.5) addBoxCollider(cx + 0.1, 1.5, cz, 0.8, 0.8, 0.8, 'wood', mats.bark, false, 2); }
@@ -1433,7 +1466,7 @@ function buildCanyon() {
         const p = deco(new THREE.PlaneGeometry(11, 18), new THREE.MeshStandardMaterial({ color: 0xb98a55, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }), 22 + Math.sin(i * 0.6) * 9, 0.02, -100 + i * 16);
         p.rotation.x = -Math.PI / 2; p.rotation.z = Math.cos(i * 0.6) * 0.3;
     }
-    const zones = [[0, 0, 11], [-36, 21, 9], [36, -30, 15], [-30, -34, 8], [30, 32, 9]];
+    const zones = [[0, 0, 11], [-36, 21, 9], [36, -30, 15], [-30, -34, 8], [30, 32, 9], [60, 50, 18], [-62, 45, 12], [20, -60, 5]];
     const ok = (x, z, r = 0) => zones.every(q => Math.hypot(q[0] - x, q[1] - z) > q[2] + r) && Math.abs(x) < 94 && Math.abs(z) < 94;
     // Столбы
     for (let i = 0; i < 44; i++) {
@@ -1617,6 +1650,7 @@ function detailJungle(R, ok) {
     signPost(8, 11, 'ПРУД →', -0.3); signPost(-8, 11, '← ВЫШКА', 0.3);
     ambientParticles(0xdfff70, 0.4, 170, 32, 0.6, 5, 0.12, 0.08, true);
     birds(6, 0, 0, 50, 32, 0xff4a3c, 0.12);
+    detailJungle2(R, ok);
 }
 
 function detailBackrooms(walls, off, N, C, H) {
@@ -1640,6 +1674,7 @@ function detailBackrooms(walls, off, N, C, H) {
     const puddle = new THREE.MeshStandardMaterial({ color: 0x1d2a30, roughness: 0.05, metalness: 0.9, transparent: true, opacity: 0.7, polygonOffset: true, polygonOffsetFactor: -3 });
     for (let i = 0; i < 9; i++) { const p = deco(new THREE.CircleGeometry(0.7 + R() * 0.9, 20), puddle, off + 3 + R() * (N * C - 6), 0.013, off + 3 + R() * (N * C - 6)); p.rotation.x = -Math.PI / 2; }
     ambientParticles(0xfff0b0, 0.09, 140, 14, 0.4, 3.2, 0.05, 0.03, false);
+    detailBackrooms2(off, N, C, H);
 }
 
 function detailIslands(list, topY) {
@@ -1656,6 +1691,7 @@ function detailIslands(list, topY) {
     torchPost(-3, 0, -3); torchPost(3, 0, -3);
     ambientParticles(0xffffff, 0.14, 200, 40, -6, topY + 12, 0.4, 0.2, true);
     birds(10, 0, 0, 55, topY * 0.45, 0xffffff, 0.1);
+    detailIslands2(list, topY);
 }
 
 function detailCanyon() {
@@ -1682,6 +1718,118 @@ function detailCanyon() {
     }
     ambientParticles(0xd9b98a, 0.22, 200, 30, 0.5, 8, 1.6, 0.4, false);
     birds(5, 0, 0, 60, 45, 0x3a2a1c, 0.09);
+    detailCanyon2();
+}
+
+function lampPost(x, z) {
+    addBoxCollider(x, 1.7, z, 0.14, 3.4, 0.14, 'metal', mats.metal, true, 1);
+    deco(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a0 }), x, 3.5, z);
+    glowSprite('#ffe9a0', 3.4, x, 3.5, z);
+}
+
+function detailJungle2(R, ok) {
+    // Гигантское дерево с винтовой лестницей из выступов
+    const gx = 58, gz = 28;
+    addBoxCollider(gx, 17, gz, 5, 34, 5, 'wood', mats.bark, true, 4);
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 2 + i * 0.35; addBoxCollider(gx + Math.cos(a) * 3.6, 2.4 + i * 2.6, gz + Math.sin(a) * 3.6, 2.4, 0.45, 2.4, 'wood', mats.bark, true, 2); }
+    addBoxCollider(gx, 34.3, gz, 12, 0.7, 12, 'wood', mats.bark, true, 3);
+    for (const [ox, oz] of [[-8, -8], [8, -8], [-8, 8], [8, 8], [0, 0]]) deco(new THREE.DodecahedronGeometry(8, 1), mats.foliage, gx + ox, 38, gz + oz, true);
+    spawnLoot(gx, 35.6, gz, 'crystal'); spawnLoot(gx + 3, 35.4, gz, 'gold'); spawnLoot(gx - 3, 35.4, gz + 2, 'gold');
+    // Бамбуковая роща (стебли — хороши для хвата)
+    const bamboo = new THREE.MeshStandardMaterial({ color: 0x8fb34a, roughness: 0.6 });
+    for (let i = 0; i < 46; i++) { const h = 8 + R() * 8; addBoxCollider(-70 + (R() - 0.5) * 16, h / 2, -20 + (R() - 0.5) * 16, 0.24, h, 0.24, 'wood', bamboo, true, 2); }
+    // Водопад со скалы и ручей к пруду
+    const stream = deco(new THREE.PlaneGeometry(4, 50), matWater, 28, 0.03, -62); stream.rotation.x = -Math.PI / 2;
+    deco(new THREE.BoxGeometry(3.2, 30, 0.6), matFall, 28, 14, -89.4);
+    glowSprite('#cfeeff', 9, 28, 1.2, -86);
+    // Фонари у базы
+    for (const [x, z] of [[-7, 9], [7, 9], [-7, -17], [7, -17]]) lampPost(x, z);
+}
+
+function detailBackrooms2(off, N, C, H) {
+    const R = mulberry32(4242);
+    const monitor = new THREE.MeshBasicMaterial({ color: 0x6fd0ff });
+    // Офис с кабинками (клетки 1..4 × 8..11)
+    for (let z = 8; z <= 11; z++) for (let x = 1; x <= 4; x++) {
+        const cx = off + x * C + C / 2, cz = off + z * C + C / 2;
+        addBoxCollider(cx, 0.65, cz - 1.3, 3.2, 1.3, 0.1, 'wood', mats.carpet, false, 2);
+        addBoxCollider(cx - 1.55, 0.65, cz - 0.4, 0.1, 1.3, 1.8, 'wood', mats.carpet, false, 2);
+        addBoxCollider(cx + 0.3, 0.38, cz - 0.8, 1.5, 0.75, 0.7, 'wood', mats.bark, false, 2);
+        deco(new THREE.BoxGeometry(0.5, 0.35, 0.05), monitor, cx + 0.3, 1.0, cz - 1.05);
+        addBoxCollider(cx + 0.4, 0.25, cz + 0.1, 0.5, 0.5, 0.5, 'wood', mats.bark, false, 2);
+        if (R() < 0.2) spawnLoot(cx + 0.3, 1.2, cz - 0.8, R() < 0.5 ? 'crystal' : 'gold');
+    }
+    // Автоматы с напитками и диваны
+    const face = new THREE.MeshBasicMaterial({ color: 0x66e0ff });
+    for (let i = 0; i < 6; i++) {
+        const gx = (R() * N) | 0, gz = (R() * N) | 0; if (gx === 6 && gz === 6) continue;
+        const cx = off + gx * C + C / 2 + 1.3, cz = off + gz * C + C / 2 + 1.2;
+        if (i % 2 === 0) { addBoxCollider(cx, 0.95, cz, 0.9, 1.9, 0.8, 'metal', mats.metal, false, 2); deco(new THREE.PlaneGeometry(0.7, 1.2), face, cx, 1.2, cz + 0.41); glowSprite('#66e0ff', 2.6, cx, 1.2, cz + 0.6); }
+        else { addBoxCollider(cx, 0.25, cz, 1.9, 0.5, 0.8, 'wood', mats.carpet, false, 2); addBoxCollider(cx, 0.7, cz - 0.3, 1.9, 0.5, 0.2, 'wood', mats.carpet, false, 2); }
+    }
+}
+
+function detailIslands2(list, topY) {
+    // Мосты между островами
+    for (let i = 1; i < list.length - 1; i += 4) {
+        const a = list[i], b = list[i + 1], dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y, n = Math.floor(Math.hypot(dx, dz) / 1.8);
+        for (let k = 1; k < n; k++) { const t = k / n; addBoxCollider(a.x + dx * t, a.y + dy * t, a.z + dz * t, 1.6, 0.2, 1.6, 'wood', mats.bark, false, 2); }
+    }
+    // Храм на вершине
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) addBoxCollider(sx * 4.4, topY + 2.5, sz * 4.4, 0.9, 5, 0.9, 'stone', mats.rock, true, 3);
+    addBoxCollider(0, topY + 5.3, 0, 10.6, 0.6, 10.6, 'stone', mats.rock, true, 4);
+    const ob = deco(new THREE.ConeGeometry(0.8, 2.6, 4), mats.crystal, 0, topY + 3.6, 0);
+    glowSprite('#7fe8ff', 8, 0, topY + 3.4, 0);
+    mapUpdaters.push(t => { ob.rotation.y = t * 0.9; ob.position.y = topY + 3.6 + Math.sin(t * 1.4) * 0.2; });
+    // Воздушные шары
+    [0xff5a5a, 0xffd23f, 0x5ad8ff].forEach((hex, i) => {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.7 })));
+        const bk = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 1.2), mats.bark); bk.position.y = -5.2; g.add(bk);
+        world.add(g);
+        mapUpdaters.push(t => { const a = t * 0.05 + i * 2.1; g.position.set(Math.cos(a) * 95, topY * 0.5 + i * 7 + Math.sin(t * 0.4 + i) * 2, Math.sin(a) * 95); });
+    });
+    // Дальний парящий замок
+    const stone = new THREE.MeshStandardMaterial({ color: 0xcfc8e8, roughness: 0.9 });
+    const cx = -130, cy = topY + 25, cz = 90;
+    deco(new THREE.CylinderGeometry(22, 12, 14, 8), mats.rock, cx, cy - 8, cz);
+    deco(new THREE.BoxGeometry(18, 14, 18), stone, cx, cy + 4, cz);
+    for (const [ox, oz] of [[-11, -11], [11, -11], [-11, 11], [11, 11]]) { deco(new THREE.CylinderGeometry(3, 3, 20, 8), stone, cx + ox, cy + 8, cz + oz); deco(new THREE.ConeGeometry(4, 7, 8), new THREE.MeshStandardMaterial({ color: 0x5a6fe0 }), cx + ox, cy + 21, cz + oz); glowSprite('#ffd98a', 6, cx + ox, cy + 12, cz + oz); }
+}
+
+function detailCanyon2() {
+    const R = mulberry32(777), plank = mats.bark;
+    // Городок-призрак
+    const bx = 60, bz = 50;
+    const house = (x, z, w, d, h) => {
+        addBoxCollider(x, h / 2, z, w, h, d, 'wood', plank, true, 3);
+        addBoxCollider(x, h + 0.2, z, w + 0.8, 0.4, d + 0.8, 'wood', plank, true, 3);
+        addBoxCollider(x, 0.15, z + d / 2 + 1, w, 0.3, 2, 'wood', plank, false, 2);
+        if (R() < 0.7) spawnLoot(x, h + 1, z, R() < 0.5 ? 'crystal' : 'gold');
+    };
+    house(bx - 12, bz - 8, 7, 6, 4.5); house(bx, bz - 9, 6, 7, 5.5); house(bx + 12, bz - 8, 8, 6, 4);
+    house(bx - 10, bz + 8, 6, 6, 4.8); house(bx + 8, bz + 9, 7, 7, 5.2);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) addBoxCollider(bx + 20 + sx * 1.4, 4, bz + sz * 1.4, 0.4, 8, 0.4, 'wood', plank, true, 2);
+    addBoxCollider(bx + 20, 8.5, bz, 4.2, 2.6, 4.2, 'wood', plank, true, 2);
+    signPost(bx - 3, bz + 1, 'ПРИЗРАК-ТАУН', 0.2);
+    // Оазис с пальмами
+    const ox = -62, oz = 45, palm = new THREE.MeshStandardMaterial({ color: 0x3f8a3a, roughness: 0.8, side: THREE.DoubleSide });
+    const pond = deco(new THREE.CircleGeometry(6, 28), matWater, ox, 0.04, oz); pond.rotation.x = -Math.PI / 2;
+    for (let i = 0; i < 7; i++) {
+        const a = i / 7 * 6.28, px = ox + Math.cos(a) * 8.5, pz = oz + Math.sin(a) * 8.5, h = 6 + R() * 3;
+        addBoxCollider(px, h / 2, pz, 0.6, h, 0.6, 'wood', plank, true, 2);
+        for (let k = 0; k < 6; k++) {
+            const b = k / 6 * 6.28, f = deco(new THREE.ConeGeometry(0.4, 3, 4), palm, px + Math.cos(b) * 1.2, h + 0.2, pz + Math.sin(b) * 1.2);
+            f.rotation.z = Math.cos(b) * 1.15; f.rotation.x = -Math.sin(b) * 1.15;
+        }
+        if (i % 3 === 0) spawnLoot(px, h + 1.4, pz, 'gold');
+    }
+    spawnLoot(ox, 0.9, oz, 'crystal');
+    // Тотем
+    const cols = [0xc2452d, 0x2d7fc2, 0xe0b030, 0x2f9e5a];
+    cols.forEach((c, i) => addBoxCollider(20, 0.8 + i * 1.6, -60, 1.3, 1.6, 1.3, 'wood', new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }), true, 1));
+    addBoxCollider(20, 6.6, -60, 4, 0.5, 0.5, 'wood', plank, true, 1);
+    spawnLoot(20, 7.4, -60, 'crystal');
 }
 
 const MAPS = {
@@ -1707,7 +1855,7 @@ function respawn() {
     player.pos.set(currentSpawn[0], currentSpawn[1], currentSpawn[2]);
     player.vel.set(0, 0, 0);
     [player.leftHand, player.rightHand].forEach(h => { h.prevLocal = null; h.grabbed = false; h.planted = false; h.lastWorld = null; });
-    player.velHist = []; player.wasTouchedFrame = false;
+    player.velHist = []; player.velHistT = []; player.wasTouchedFrame = false;
 }
 
 function loadMap(id) {
@@ -1881,11 +2029,13 @@ function resolveSphereAABB(center, radius, box) {
 }
 
 function stepPhysics(dt) {
-    const N = 6, sdt = dt / N, gravity = -16.8;
+    // Число подшагов растёт со скоростью тела и резкостью движения стиков — меньше «проваливаний» сквозь стены
+    const stickMove = Math.max(Math.hypot(player.leftHand.joyX - player.leftHand.sx, player.leftHand.joyY - player.leftHand.sy),
+                               Math.hypot(player.rightHand.joyX - player.rightHand.sx, player.rightHand.joyY - player.rightHand.sy));
+    const N = Math.max(6, Math.min(14, Math.ceil((player.vel.length() * dt + 0.8 * stickMove) / 0.045))), sdt = dt / N, gravity = -16.8;
     const k = player.pushMultiplier / 3.2;
     const GRIP = { grass: 1, stone: 1.05, concrete: 1, wood: 1.05, metal: 0.95, glass: 0.6 };
     if (!player.velHist) { player.velHist = []; player.wasTouchedFrame = false; }
-    if (player.airTime === undefined) { player.airTime = 0; player.carry = 0; player.combo = 0; player.sinceRelease = 9; player.touchDur = 0; }
     const yawQ = new THREE.Quaternion(), cur = new THREE.Vector3(), delta = new THREE.Vector3(),
           off = new THREE.Vector3(), disp = new THREE.Vector3(), want = new THREE.Vector3(),
           prevRot = new THREE.Vector3(), base = new THREE.Vector3(), bodyD = new THREE.Vector3(),
@@ -1928,7 +2078,7 @@ function stepPhysics(dt) {
         let touchedSub = false, gripSub = false;
         hs.forEach(([hand, isLeft]) => {
             const a = Math.min(sdt * 28, 1);
-            const dz = (v) => Math.abs(v) < 0.07 ? 0 : Math.sign(v) * (Math.abs(v) - 0.07) / 0.93;
+            const dz = (v) => Math.abs(v) < 0.07 ? 0 : Math.sign(v) * Math.pow((Math.abs(v) - 0.07) / 0.93, 1.2);
             hand.sx += (dz(hand.joyX) - hand.sx) * a;
             hand.sy += (dz(hand.joyY) - hand.sy) * a;
             handLocalOffset(isLeft, hand.sx, hand.sy, cur);
@@ -1969,6 +2119,7 @@ function stepPhysics(dt) {
                     if (nowMs - hand.lastSlapTime > 120) {
                         hand.lastSlapTime = nowMs;
                         audio.playHandSlap(hand.touchMaterial, Math.min(speed * 0.25, 1.3));
+                        if (speed > 1.2 && navigator.vibrate) navigator.vibrate(8);
                     }
                 }
             }
@@ -2016,14 +2167,7 @@ function stepPhysics(dt) {
             if (bodyD.length() > 0.15) bodyD.setLength(0.15); // обе ладони толкают — усилия складываются
             player.pos.add(bodyD);
         }
-        if (touchedSub && !gripSub) {
-            // приземление после прыжка: короткое время сохраняем горизонтальный разгон (основа банихопа)
-            if (player.airTime > 0.12 && player.carry <= 0) player.carry = 0.14;
-            if (player.carry > 0) { player.vel.y = 0; const dmp = Math.pow(0.35, sdt); player.vel.x *= dmp; player.vel.z *= dmp; }
-            else player.vel.set(0, 0, 0);
-            player.airTime = 0;
-        } else if (!touchedSub && !gripSub) player.airTime += sdt;
-        if (player.carry > 0) player.carry -= sdt;
+        if (touchedSub && !gripSub) player.vel.set(0, 0, 0);
         if (touchedSub || gripSub) frameTouched = true;
         if (gripSub) frameGrip = true;
 
@@ -2051,9 +2195,8 @@ function stepPhysics(dt) {
 
     // История скорости тела по кадрам; при отрыве ладоней — прыжок со средней скоростью (как в оригинале)
     player.velHist.push(player.pos.clone().sub(frameStart).divideScalar(dt));
-    if (player.velHist.length > 10) player.velHist.shift();
-    player.sinceRelease += dt;
-    if (frameTouched) player.touchDur += dt;
+    (player.velHistT = player.velHistT || []).push(dt);
+    while (player.velHist.length > 3 && player.velHistT.reduce((a, b) => a + b, 0) > 0.2) { player.velHist.shift(); player.velHistT.shift(); } // окно по времени, а не по кадрам
     if (!frameTouched && player.wasTouchedFrame) {
         // пик скорости тела за последние кадры (скользящее среднее по 3 кадрам, чтобы не ловить одиночные всплески)
         const H = player.velHist, best = new THREE.Vector3(), t3 = new THREE.Vector3();
@@ -2063,22 +2206,13 @@ function stepPhysics(dt) {
             t3.divideScalar(n);
             if (t3.length() > best.length()) best.copy(t3);
         }
-        // Банихоп: серия коротких касаний подряд разгоняет — каждый прыжок до +6%, максимум +36%
-        const quick = player.touchDur < 0.35;
-        player.combo = quick && player.sinceRelease < 0.9 ? Math.min(player.combo + 1, 7) : (quick ? 1 : 0);
-        const bonus = 1 + 0.06 * Math.max(0, player.combo - 1);
         if (best.length() > 0.3) {
-            best.multiplyScalar(1.1 * bonus);
-            const maxJump = 7.5 * Math.max(1, k) * bonus;
+            best.multiplyScalar(1.1);
+            const maxJump = 7.5 * Math.max(1, k);
             if (best.length() > maxJump) best.setLength(maxJump);
             player.vel.copy(best);
         }
-        player.sinceRelease = 0;
-        const hc = document.getElementById('hop-combo');
-        if (player.combo >= 2) { hc.textContent = '🐇 БАНИХОП x' + player.combo; hc.style.display = 'block'; } else hc.style.display = 'none';
     }
-    if (!frameTouched) player.touchDur = 0;
-    if (player.sinceRelease > 1.0 && player.combo) { player.combo = 0; document.getElementById('hop-combo').style.display = 'none'; }
     player.wasTouchedFrame = frameTouched;
 
     if (player.pos.y < -28) { respawn(); showToast('🌀 Ты упал! Возврат на старт', 'text-amber-300 border-amber-500/40'); }
@@ -2100,6 +2234,7 @@ function updateVisuals(timeSec, dt) {
     // Позиция и поворот камеры от первого лица
     camera.position.copy(player.pos);
     skyMesh.position.copy(player.pos);
+    if (typeof voice !== 'undefined') voice.update(dt);
     for (const fn of mapUpdaters) fn(timeSec, dt);
     sunLight.position.set(player.pos.x + 28, player.pos.y + 48, player.pos.z + 22);
     sunLight.target.position.copy(player.pos);
@@ -2706,6 +2841,7 @@ class GillaMultiplayerManager {
     startHost(hostId, token) {
         const peer = new Peer(hostId, { debug: 0 });
         this.peer = peer;
+        peer.on('call', (c) => voice.onCall(c));
         peer.on('open', (id) => {
             if (token !== this.sessionToken) return;
             this.isHost = true; this.userId = id; this.connected = true;
@@ -2724,6 +2860,7 @@ class GillaMultiplayerManager {
     startClient(hostId, token) {
         const peer = new Peer({ debug: 0 });
         this.peer = peer;
+        peer.on('call', (c) => voice.onCall(c));
         peer.on('open', (id) => {
             if (token !== this.sessionToken) return;
             this.userId = id;
@@ -2888,7 +3025,7 @@ class GillaMultiplayerManager {
                 remote.nickname = data.nickname || 'Gilla'; remote.isTagger = isTagger; remote.emote = emote;
                 remote.tagRing.visible = isTagger;
                 remote.group.remove(remote.badgeSprite);
-                remote.badgeSprite = this.createNameBadgeSprite(remote.nickname, isTagger, emote);
+                remote.badgeSprite = this.createNameBadgeSprite(remote.nickname, isTagger, emote || (remote.speaking ? '🔊' : ''));
                 remote.badgeSprite.position.set(0, 0.85, 0);
                 remote.group.add(remote.badgeSprite);
             }
@@ -2901,6 +3038,7 @@ class GillaMultiplayerManager {
         if (!r) return;
         scene.remove(r.group, r.leftArm, r.rightArm);
         this.remotePlayers.delete(uid);
+        if (typeof voice !== 'undefined') voice.detach(uid);
     }
 
     pruneRemotes() {
@@ -2917,6 +3055,7 @@ class GillaMultiplayerManager {
         this.connected = false; this.isHost = false;
         for (const uid of [...this.remotePlayers.keys()]) this.removeRemote(uid);
         this.remotePlayers.clear();
+        if (typeof voice !== 'undefined') voice.dropAll();
     }
 
     disconnect() {
@@ -2957,7 +3096,6 @@ class GillaMultiplayerManager {
         this.lastChatId = m.id;
         this.appendChatMessage(String(m.sender || '?').slice(0, 20), String(m.text || '').slice(0, 80));
         if (m.senderId !== this.userId) {
-            showToast(`💬 ${m.sender}: ${m.text}`, 'text-cyan-200 border-cyan-500/40');
             if (m.sound === 'voice') audio.playGorillaVoice(); else audio.playLootPickup(false);
         }
     }
@@ -2968,7 +3106,6 @@ class GillaMultiplayerManager {
         if (soundType === 'voice') audio.playGorillaVoice(); else audio.playLootPickup(false);
         if (!this.connected) {
             this.appendChatMessage(this.nickname, clean);
-            showToast(`💬 ${this.nickname}: ${clean}`, 'text-emerald-200 border-emerald-500/40');
             return;
         }
         await this.pushLocalState(clean);
@@ -2999,6 +3136,15 @@ class GillaMultiplayerManager {
         row.append(s1, s2);
         box.appendChild(row);
         box.scrollTop = box.scrollHeight;
+        const feed = document.getElementById('chat-feed');
+        if (feed) {
+            const m = document.createElement('div'); m.className = 'm';
+            const b = document.createElement('b'); b.textContent = sender + ': ';
+            m.append(b, document.createTextNode(text));
+            feed.appendChild(m);
+            while (feed.children.length > 5) feed.firstChild.remove();
+            setTimeout(() => { m.style.opacity = '0'; setTimeout(() => m.remove(), 700); }, 9000);
+        }
     }
 
     updateRemoteVisuals(dt) {
@@ -3201,6 +3347,7 @@ document.getElementById('chat-form').addEventListener('submit', (e) => {
     if (input.value.trim()) {
         multiplayer.sendChatOrEmote(input.value, 'ping');
         input.value = '';
+        if (window.matchMedia('(pointer: coarse)').matches) input.blur();
     }
 });
 
@@ -3243,9 +3390,258 @@ const isTyping = () => document.activeElement && document.activeElement.tagName 
 window.addEventListener('keydown', e => { if (isTyping()) return; if (e.code === 'ShiftLeft') { e.preventDefault(); setGrab('L', true); } if (e.code === 'Space') { e.preventDefault(); setGrab('R', true); } });
 window.addEventListener('keyup', e => { if (e.code === 'ShiftLeft') setGrab('L', false); if (e.code === 'Space') setGrab('R', false); });
 
+// ---------- Чат: панель всегда в пределах экрана, работает с экранной клавиатурой ----------
+const chatInput = document.getElementById('chat-input');
+const chatFocused = () => document.activeElement === chatInput;
+function positionChatPanel() {
+    if (emotePanel.classList.contains('hidden')) return;
+    const vv = window.visualViewport;
+    emotePanel.style.top = ((vv ? vv.offsetTop : 0) + 8) + 'px';
+    emotePanel.style.maxHeight = ((vv ? vv.height : innerHeight) - 16) + 'px';
+}
+new MutationObserver(positionChatPanel).observe(emotePanel, { attributes: true, attributeFilter: ['class'] });
+if (window.visualViewport) { visualViewport.addEventListener('resize', positionChatPanel); visualViewport.addEventListener('scroll', positionChatPanel); }
+window.addEventListener('resize', positionChatPanel);
+chatInput.addEventListener('blur', () => setTimeout(() => { window.dispatchEvent(new Event('resize')); }, 350));
+window.addEventListener('keydown', (e) => {
+    const inGame = document.getElementById('modal-overlay').style.display === 'none';
+    if (e.code === 'Enter' && !chatFocused() && inGame && !layoutEditMode) { e.preventDefault(); emotePanel.classList.remove('hidden'); setTimeout(() => chatInput.focus(), 0); }
+    else if (e.code === 'Escape' && chatFocused()) { chatInput.blur(); emotePanel.classList.add('hidden'); }
+});
+
+// ---------- Голосовой чат с изменением голоса ----------
+function makePitchShifter(ctx, ratio) {
+    const node = ctx.createScriptProcessor(1024, 1, 1);
+    const sr = ctx.sampleRate, L = Math.floor(sr * 0.5), G = Math.floor(sr * 0.06), buf = new Float32Array(L);
+    let w = 0, d1 = 0, d2 = G / 2;
+    const read = (pos) => { let p = pos; while (p < 0) p += L; const i0 = Math.floor(p), f = p - i0; return buf[i0 % L] * (1 - f) + buf[(i0 + 1) % L] * f; };
+    node.onaudioprocess = (e) => {
+        const inp = e.inputBuffer.getChannelData(0), out = e.outputBuffer.getChannelData(0);
+        for (let i = 0; i < inp.length; i++) {
+            buf[w] = inp[i];
+            const a = Math.sin(Math.PI * d1 / G), b = Math.sin(Math.PI * d2 / G);
+            out[i] = read(w - d1) * a * a + read(w - d2) * b * b;
+            d1 += 1 - ratio; d2 += 1 - ratio;
+            if (d1 >= G) d1 -= G; else if (d1 < 0) d1 += G;
+            if (d2 >= G) d2 -= G; else if (d2 < 0) d2 += G;
+            w = (w + 1) % L;
+        }
+    };
+    return node;
+}
+function distCurve(k) {
+    const n = 256, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i * 2 / n - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
+    return c;
+}
+
+class VoiceChat {
+    constructor() {
+        this.ctx = null; this.mic = null; this.on = false; this.chain = null; this.timer = null;
+        this.out = new Map(); this.remote = new Map(); this.volume = 1; this._t = 0; this.mode = 'normal';
+        try { this.mode = localStorage.getItem('gilla_voice_mode') || 'normal'; } catch (e) {}
+    }
+    getCtx() {
+        if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; this.ctx = new AC(); }
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return this.ctx;
+    }
+    buildChain(mode) {
+        const ctx = this.ctx, input = ctx.createGain(), output = ctx.createGain(), nodes = [input, output];
+        const link = (...n) => { for (let i = 0; i < n.length - 1; i++) n[i].connect(n[i + 1]); nodes.push(...n); };
+        let osc = null;
+        if (mode === 'gorilla') {
+            const ps = makePitchShifter(ctx, 0.72), sh = ctx.createWaveShaper(), ls = ctx.createBiquadFilter();
+            sh.curve = distCurve(5); ls.type = 'lowshelf'; ls.frequency.value = 220; ls.gain.value = 9;
+            link(input, ps, sh, ls, output); output.gain.value = 1.25;
+        } else if (mode === 'demon') {
+            const ps = makePitchShifter(ctx, 0.5), sh = ctx.createWaveShaper(), lp = ctx.createBiquadFilter();
+            sh.curve = distCurve(22); lp.type = 'lowpass'; lp.frequency.value = 2400;
+            link(input, ps, sh, lp, output); output.gain.value = 1.2;
+        } else if (mode === 'chipmunk') {
+            const ps = makePitchShifter(ctx, 1.75), hs = ctx.createBiquadFilter();
+            hs.type = 'highshelf'; hs.frequency.value = 3000; hs.gain.value = 5;
+            link(input, ps, hs, output);
+        } else if (mode === 'robot') {
+            const ring = ctx.createGain(), og = ctx.createGain(), dry = ctx.createGain();
+            osc = ctx.createOscillator(); osc.type = 'square'; osc.frequency.value = 48; og.gain.value = 0.9; ring.gain.value = 0; dry.gain.value = 0.25;
+            osc.connect(og); og.connect(ring.gain); osc.start();
+            input.connect(ring); ring.connect(output); input.connect(dry); dry.connect(output);
+            nodes.push(ring, og, dry, osc); output.gain.value = 1.4;
+        } else if (mode === 'echo') {
+            const dl = ctx.createDelay(1), fb = ctx.createGain(), wet = ctx.createGain();
+            dl.delayTime.value = 0.26; fb.gain.value = 0.42; wet.gain.value = 0.7;
+            input.connect(output); input.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(output);
+            nodes.push(dl, fb, wet);
+        } else input.connect(output);
+        return { input, output, nodes, osc };
+    }
+    dropChain() {
+        if (!this.chain) return;
+        try { if (this.chain.osc) this.chain.osc.stop(); } catch (e) {}
+        this.chain.nodes.forEach(n => { try { n.disconnect(); } catch (e) {} });
+        if (this.src) { try { this.src.disconnect(this.chain.input); } catch (e) {} }
+        this.chain = null;
+    }
+    applyMode() {
+        if (!this.src) return;
+        this.dropChain();
+        this.chain = this.buildChain(this.mode);
+        this.src.connect(this.chain.input);
+        this.chain.output.connect(this.dest);
+    }
+    setMode(m) {
+        this.mode = m;
+        try { localStorage.setItem('gilla_voice_mode', m); } catch (e) {}
+        if (this.on) this.applyMode();
+    }
+    setVolume(v) { this.volume = v; this.remote.forEach(r => { r.g.gain.value = v; }); }
+    async enable() {
+        if (!multiplayer.connected) { showToast('🎤 Голосовой чат работает в онлайн-комнате: включи «Онлайн» в меню', 'text-amber-300 border-amber-500/40'); return false; }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showToast('Микрофон недоступен: нужен HTTPS или приложение', 'text-rose-300 border-rose-500/40'); return false; }
+        try {
+            this.getCtx();
+            this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        } catch (e) { showToast('Нет доступа к микрофону — разреши его в настройках', 'text-rose-300 border-rose-500/40'); return false; }
+        const ctx = this.ctx;
+        this.src = ctx.createMediaStreamSource(this.mic);
+        this.dest = ctx.createMediaStreamDestination();
+        this.an = ctx.createAnalyser(); this.an.fftSize = 512; this.anData = new Uint8Array(512);
+        this.src.connect(this.an);
+        this.applyMode();
+        this.on = true;
+        this.callAll();
+        this.timer = setInterval(() => this.callAll(), 1500);
+        return true;
+    }
+    disable() {
+        this.on = false;
+        clearInterval(this.timer); this.timer = null;
+        this.out.forEach(o => { try { o.call.close(); } catch (e) {} });
+        this.out.clear();
+        this.dropChain();
+        if (this.src) { try { this.src.disconnect(); } catch (e) {} this.src = null; }
+        if (this.mic) { this.mic.getTracks().forEach(t => t.stop()); this.mic = null; }
+        this.an = null;
+    }
+    callAll() {
+        if (!this.on || !multiplayer.peer || !multiplayer.connected) return;
+        const now = performance.now();
+        for (const uid of multiplayer.remotePlayers.keys()) {
+            const o = this.out.get(uid);
+            if (o && (o.call.open || now - o.at < 8000)) continue;
+            try {
+                const call = multiplayer.peer.call(uid, this.dest.stream);
+                this.out.set(uid, { call, at: now });
+                const gone = () => { const c = this.out.get(uid); if (c && c.call === call) this.out.delete(uid); };
+                call.on('close', gone); call.on('error', gone);
+            } catch (e) {}
+        }
+    }
+    onCall(call) {
+        try { call.answer(); } catch (e) { return; }
+        call.on('stream', (st) => this.attach(call.peer, st));
+        call.on('close', () => this.detach(call.peer));
+        call.on('error', () => this.detach(call.peer));
+    }
+    attach(uid, stream) {
+        this.detach(uid);
+        const ctx = this.getCtx();
+        const el = new Audio(); el.srcObject = stream; el.muted = true; if (el.play) el.play().catch(() => {}); // нужно Chrome, чтобы поток пошёл в WebAudio
+        const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), g = ctx.createGain(), p = ctx.createPanner();
+        an.fftSize = 256; g.gain.value = this.volume;
+        p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 3; p.maxDistance = 80; p.rolloffFactor = 1.3;
+        src.connect(an); src.connect(g); g.connect(p); p.connect(ctx.destination);
+        this.remote.set(uid, { el, src, an, g, p, data: new Uint8Array(an.fftSize), speaking: false });
+    }
+    detach(uid) {
+        const r = this.remote.get(uid);
+        if (!r) return;
+        try { r.src.disconnect(); r.g.disconnect(); r.p.disconnect(); } catch (e) {}
+        try { r.el.srcObject = null; } catch (e) {}
+        this.remote.delete(uid);
+        this.refreshBadge(uid, false);
+    }
+    dropAll() {
+        this.out.forEach(o => { try { o.call.close(); } catch (e) {} }); this.out.clear();
+        for (const uid of [...this.remote.keys()]) this.detach(uid);
+    }
+    refreshBadge(uid, speaking) {
+        const rp = multiplayer.remotePlayers.get(uid);
+        if (!rp || rp.speaking === speaking) return;
+        rp.speaking = speaking;
+        rp.group.remove(rp.badgeSprite);
+        rp.badgeSprite = multiplayer.createNameBadgeSprite(rp.nickname, rp.isTagger, rp.emote || (speaking ? '🔊' : ''));
+        rp.badgeSprite.position.set(0, 0.85, 0);
+        rp.group.add(rp.badgeSprite);
+    }
+    rms(an, data) {
+        an.getByteTimeDomainData(data);
+        let s = 0; for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; s += v * v; }
+        return Math.sqrt(s / data.length);
+    }
+    update(dt) {
+        if (!this.ctx) return;
+        const l = this.ctx.listener, f = _vfwd.set(0, 0, -1).applyQuaternion(getCameraQuaternion());
+        if (l.positionX) {
+            l.positionX.value = player.pos.x; l.positionY.value = player.pos.y; l.positionZ.value = player.pos.z;
+            l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0;
+        } else { l.setPosition(player.pos.x, player.pos.y, player.pos.z); l.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
+        this.remote.forEach((r, uid) => {
+            const rp = multiplayer.remotePlayers.get(uid);
+            if (!rp) return;
+            const q = rp.group.position;
+            if (r.p.positionX) { r.p.positionX.value = q.x; r.p.positionY.value = q.y; r.p.positionZ.value = q.z; } else r.p.setPosition(q.x, q.y, q.z);
+        });
+        this._t += dt;
+        if (this._t > 0.12) {
+            this._t = 0;
+            this.remote.forEach((r, uid) => { const sp = this.rms(r.an, r.data) > 0.025; if (sp !== r.speaking) { r.speaking = sp; this.refreshBadge(uid, sp); } });
+            const vb = document.getElementById('btn-voice');
+            if (vb) vb.classList.toggle('talking', !!(this.on && this.an && this.rms(this.an, this.anData) > 0.03));
+        }
+    }
+}
+const _vfwd = new THREE.Vector3();
+const voice = new VoiceChat();
+
+// Кнопка 🎤: тап — вкл/выкл, удержание дольше 0,4 с — говоришь, пока держишь. ПК: удерживай V.
+const voiceBtn = document.getElementById('btn-voice');
+function updVoiceBtn() {
+    voiceBtn.classList.toggle('active', voice.on);
+    voiceBtn.querySelector('span').textContent = voice.on ? 'ВКЛ' : 'Голос';
+}
+let vDownAt = 0, vStarted = false, vReleased = true;
+voiceBtn.addEventListener('pointerdown', async (e) => {
+    if (layoutEditMode) return;
+    e.preventDefault();
+    try { voiceBtn.setPointerCapture(e.pointerId); } catch (er) {}
+    vDownAt = performance.now(); vReleased = false;
+    if (voice.on) { voice.disable(); updVoiceBtn(); vStarted = false; return; }
+    vStarted = true;
+    const ok = await voice.enable();
+    updVoiceBtn();
+    if (!ok) { vStarted = false; return; }
+    if (vReleased && performance.now() - vDownAt > 400) { voice.disable(); updVoiceBtn(); vStarted = false; }
+});
+const vUp = () => { vReleased = true; if (vStarted && voice.on && performance.now() - vDownAt > 400) { voice.disable(); updVoiceBtn(); } vStarted = false; };
+voiceBtn.addEventListener('pointerup', vUp); voiceBtn.addEventListener('pointercancel', vUp);
+voiceBtn.addEventListener('contextmenu', e => e.preventDefault());
+let vKey = false;
+window.addEventListener('keydown', async (e) => { if (e.code === 'KeyV' && !e.repeat && !isTyping()) { vKey = true; if (!voice.on) { await voice.enable(); updVoiceBtn(); } } });
+window.addEventListener('keyup', (e) => { if (e.code === 'KeyV' && vKey) { vKey = false; if (voice.on) { voice.disable(); updVoiceBtn(); } } });
+document.addEventListener('pointerdown', () => { if (voice.ctx && voice.ctx.state === 'suspended') voice.ctx.resume().catch(() => {}); });
+
+// Выбор эффекта голоса в меню
+const voiceModeBtns = document.querySelectorAll('.voice-mode');
+function markVoiceMode(m) { voiceModeBtns.forEach(b => b.classList.toggle('sel', b.dataset.mode === m)); }
+voiceModeBtns.forEach(b => b.addEventListener('click', () => { voice.setMode(b.dataset.mode); markVoiceMode(b.dataset.mode); }));
+markVoiceMode(voice.mode);
+document.getElementById('voice-vol').addEventListener('input', (e) => voice.setVolume(parseFloat(e.target.value)));
+
 // ---------- Раскладка кнопок: позиция (отступ центра от краёв) и размер ----------
 const LAYOUT_KEY = 'gilla_layout_v1';
-const LAYOUT_NAMES = { 'joy-left': 'Левый стик', 'joy-right': 'Правый стик', 'btn-turn-left': 'Поворот ↺', 'btn-turn-right': 'Поворот ↻', 'btn-emote-bar': 'Сигналы', 'btn-tag-toggle': 'Салочки', 'btn-grab-left': 'Хват (левая)', 'btn-grab-right': 'Хват (правая)' };
+const LAYOUT_NAMES = { 'joy-left': 'Левый стик', 'joy-right': 'Правый стик', 'btn-turn-left': 'Поворот ↺', 'btn-turn-right': 'Поворот ↻', 'btn-emote-bar': 'Сигналы', 'btn-tag-toggle': 'Салочки', 'btn-grab-left': 'Хват (левая)', 'btn-grab-right': 'Хват (правая)', 'btn-voice': 'Голос 🎤' };
 const LAYOUT_DEFAULTS = {
     'joy-left':      { ax: 'l', dx: 90, ay: 'b', dy: 94, s: 1 },
     'joy-right':     { ax: 'r', dx: 90, ay: 'b', dy: 94, s: 1 },
@@ -3254,7 +3650,8 @@ const LAYOUT_DEFAULTS = {
     'btn-turn-right':{ ax: 'r', dx: 40, ay: 'b', dy: 198, s: 1 },
     'btn-tag-toggle':{ ax: 'r', dx: 130, ay: 'b', dy: 198, s: 1 },
     'btn-grab-left': { ax: 'l', dx: 62, ay: 'b', dy: 267, s: 1 },
-    'btn-grab-right':{ ax: 'r', dx: 62, ay: 'b', dy: 267, s: 1 }
+    'btn-grab-right':{ ax: 'r', dx: 62, ay: 'b', dy: 267, s: 1 },
+    'btn-voice':     { ax: 'l', dx: 200, ay: 'b', dy: 198, s: 1 }
 };
 const layout = {};
 function loadLayout() {
@@ -3263,7 +3660,10 @@ function loadLayout() {
     for (const id in LAYOUT_DEFAULTS) layout[id] = Object.assign({}, LAYOUT_DEFAULTS[id], saved[id] || {});
 }
 function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) {} }
-function layoutCenter(L) { return [L.ax === 'l' ? L.dx : innerWidth - L.dx, L.ay === 't' ? L.dy : innerHeight - L.dy]; }
+function layoutCenter(L) {
+    const cl = (v, m) => Math.min(m - 24, Math.max(24, v));
+    return [cl(L.ax === 'l' ? L.dx : innerWidth - L.dx, innerWidth), cl(L.ay === 't' ? L.dy : innerHeight - L.dy, innerHeight)];
+}
 function applyOne(id) {
     const el = document.getElementById(id), L = layout[id], [cx, cy] = layoutCenter(L);
     el.style.left = cx + 'px'; el.style.top = cy + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto';
@@ -3271,7 +3671,7 @@ function applyOne(id) {
 }
 function applyLayout() { for (const id in layout) applyOne(id); }
 loadLayout(); applyLayout();
-window.addEventListener('resize', applyLayout);
+window.addEventListener('resize', () => { if (!(document.activeElement && document.activeElement.id === 'chat-input')) applyLayout(); });
 
 const layoutBar = document.getElementById('layout-bar');
 const sizeEl = document.getElementById('layout-size'), sizeVal = document.getElementById('layout-size-val'), selName = document.getElementById('layout-sel-name');
