@@ -6,5 +6,6 @@ land = ['UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeR
 d['UISupportedInterfaceOrientations'] = land
 d['UISupportedInterfaceOrientations~ipad'] = land
 d['NSMotionUsageDescription'] = 'Gyroscope is used to control the camera'
+d['NSMicrophoneUsageDescription'] = 'Microphone is used for voice chat'
 plistlib.dump(d, open(p, 'wb'))
 print('Info.plist patched')
