@@ -188,8 +188,8 @@
         .edit-mode #btn-tag-toggle { display: flex !important; }
         #layout-bar { display: none; }
         .edit-mode #layout-bar { display: flex; }
-        #btn-grab { touch-action: none; }
-        #btn-grab.active { background: rgba(251,146,60,.92); color: #1c0a00; border-color: #fed7aa; }
+        #btn-grab, #btn-grab-l { touch-action: none; }
+        #btn-grab.active, #btn-grab-l.active { background: rgba(251,146,60,.92); color: #1c0a00; border-color: #fed7aa; }
         .map-card.sel { border-color: #34d399; background: rgba(16,185,129,.22); }
 
     
@@ -294,7 +294,8 @@
     <button id="btn-emote-bar" type="button" class="fixed z-30 glass-hud hover:bg-emerald-950/80 text-amber-300 px-3 h-11 rounded-2xl font-extrabold text-xs flex items-center justify-center gap-1 border border-amber-400/25 transition" style="left:72px;bottom:176px">💬 <span class="hidden sm:inline">Сигнал</span></button>
     <button id="btn-tag-toggle" type="button" class="hidden fixed z-30 glass-hud text-rose-300 px-3 h-11 rounded-2xl font-extrabold text-xs items-center justify-center gap-1 border border-rose-400/30 transition" style="right:72px;bottom:176px">🏃 Салочки</button>
     <button id="btn-turn-right" type="button" class="fixed z-30 glass-hud text-white w-12 h-11 rounded-2xl font-black text-base flex items-center justify-center border border-white/15 transition" style="right:16px;bottom:176px">↻</button>
-    <button id="btn-grab" type="button" class="fixed z-30 glass-hud text-orange-200 px-4 h-14 rounded-2xl font-black text-sm flex items-center justify-center gap-1.5 border border-orange-400/40 transition" style="right:16px;bottom:240px">✊ <span id="grab-label">Хват</span></button>
+    <button id="btn-grab" type="button" class="fixed z-30 glass-hud text-orange-200 px-4 h-14 rounded-2xl font-black text-sm flex items-center justify-center gap-1.5 border border-orange-400/40 transition" style="right:16px;bottom:240px">✊ <span id="grab-label">Правая</span></button>
+    <button id="btn-grab-l" type="button" class="fixed z-30 glass-hud text-orange-200 px-4 h-14 rounded-2xl font-black text-sm flex items-center justify-center gap-1.5 border border-orange-400/40 transition" style="left:16px;bottom:240px">✊ <span id="grab-label-l">Левая</span></button>
 
 
 
@@ -467,6 +468,7 @@
                 <div class="gx-set"><label for="set-vol">Громкость</label><b id="set-vol-v"></b></div><input id="set-vol" type="range" min="0" max="1" step="0.05" class="gilla-slider">
                 <div class="gx-set"><label>Графика (для слабых телефонов — «Низкая»)</label></div>
                 <div id="gfx-btns" class="gx-tabs"><button type="button" class="gx-btn" data-q="low">Низкая</button><button type="button" class="gx-btn" data-q="mid">Средняя</button><button type="button" class="gx-btn" data-q="high">Высокая</button></div>
+                <div class="gx-set"><label for="set-detail">Детальность карт</label><select id="set-detail" style="background:#0f172a;color:#fff;border-radius:8px;padding:4px 8px"><option value="off">Низкая</option><option value="mid">Средняя</option><option value="high">Высокая</option></select></div>
                 <button id="btn-reset-progress" type="button" class="gx-btn" style="margin-top:12px;color:#fda4af;border-color:rgba(244,63,94,.4)">🗑️ Стереть весь прогресс</button>
             </div></details>
 
@@ -1638,6 +1640,41 @@ function respawn() {
     player.velHist = []; player.wasTouchedFrame = false;
 }
 
+// Мелкие детали (трава, камешки) на верхних гранях поверхностей; на физику не влияют
+var detailMeshes = [];
+function detailLevel() { try { return localStorage.getItem('gilla_detail') || 'mid'; } catch (e) { return 'mid'; } }
+function addDetails() {
+    detailMeshes.forEach(m => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); });
+    detailMeshes = [];
+    const max = { off: 0, mid: 700, high: 1800 }[detailLevel()] || 0;
+    const doors = new Set(interactiveDoors.map(d => d.collider));
+    const cfg = MAPS[currentMap], bound = cfg.r || 70, R = mulberry32(4242);
+    const tops = colliders.filter(c => c.active && !c.isWindow && !doors.has(c) && (c.max.x - c.min.x) * (c.max.z - c.min.z) >= 4 && c.max.y <= (cfg.maxY === undefined ? 1e9 : cfg.maxY));
+    if (!max || !tops.length) return;
+    const clip = c => [Math.max(c.min.x, -bound), Math.min(c.max.x, bound), Math.max(c.min.z, -bound), Math.min(c.max.z, bound)];
+    const area = c => { const [a, b, d, e] = clip(c); return Math.max(0, b - a) * Math.max(0, e - d); };
+    const total = tops.reduce((s, c) => s + area(c), 0);
+    const kinds = [[new THREE.DodecahedronGeometry(0.09), new THREE.Color(cfg.hemi[1]).offsetHSL(0, 0, 0.12), 0.04]];
+    if (currentMap === 'jungle') kinds.push([new THREE.ConeGeometry(0.07, 0.32, 4), new THREE.Color(0x4ade80), 0.15]);
+    const o = new THREE.Object3D();
+    for (const [geo, color, lift] of kinds) {
+        const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), max);
+        let n = 0;
+        for (const c of tops) {
+            const [a, b, d, e] = clip(c);
+            let k = Math.min(Math.round(max * area(c) / (total || 1)), Math.ceil(area(c) * 1.5));
+            while (k-- > 0 && n < max) {
+                const s = 0.6 + R() * 0.9;
+                o.position.set(a + R() * (b - a), c.max.y + lift * s, d + R() * (e - d));
+                o.rotation.set(0, R() * 6.28, 0); o.scale.setScalar(s); o.updateMatrix();
+                mesh.setMatrixAt(n++, o.matrix);
+            }
+        }
+        mesh.count = n; mesh.frustumCulled = false;
+        scene.add(mesh); detailMeshes.push(mesh);
+    }
+}
+
 function loadMap(id) {
     if (!MAPS[id]) id = 'jungle';
     const cfg = MAPS[id];
@@ -1652,6 +1689,7 @@ function loadMap(id) {
         skyMesh.material.needsUpdate = true; skyMesh.visible = true;
     } else skyMesh.visible = false;
     currentSpawn = cfg.build() || cfg.spawn;
+    addDetails();
     player.gold = 0; player.crystals = 0;
     refreshWallet();
     respawn();
@@ -1890,7 +1928,8 @@ const player = {
     gyroYawOffset: 0,
     gyroPitchOffset: 0,
     pushMultiplier: 3.2,
-    grabActive: false,
+    grabL: false,
+    grabR: false,
     gold: 0,
     crystals: 0,
     score: 0,
@@ -2047,7 +2086,7 @@ function stepPhysics(dt) {
             }
 
             // Хват: ладонь прилипает к точке касания, тело подтягивается к ней
-            if (player.grabActive) {
+            if (hand === player.leftHand ? player.grabL : player.grabR) {
                 if (hand.isTouching && !hand.grabbed) {
                     hand.grabbed = true; hand.anchor.copy(hand.worldPos);
                     audio.playHandSlap('wood', 0.6);
@@ -3256,21 +3295,25 @@ markMap('jungle');
 
 // ---------- Кнопка хвата (тап — вкл/выкл; на ПК: Пробел / Shift — удержание) ----------
 const grabBtn = document.getElementById('btn-grab');
-const grabLabel = document.getElementById('grab-label');
-function setGrab(on) {
-    player.grabActive = on;
-    grabBtn.classList.toggle('active', on);
-    grabLabel.textContent = on ? 'Хват: ВКЛ' : 'Хват';
+const grabBtnL = document.getElementById('btn-grab-l');
+function setGrab(side, on) {
+    player['grab' + side] = on;
+    (side === 'L' ? grabBtnL : grabBtn).classList.toggle('active', on);
 }
-grabBtn.addEventListener('click', () => setGrab(!player.grabActive));
-grabBtn.addEventListener('contextmenu', e => e.preventDefault());
+// pointerdown вместо click: обе кнопки можно жать одновременно двумя пальцами
+[['L', grabBtnL], ['R', grabBtn]].forEach(([side, btn]) => {
+    btn.addEventListener('pointerdown', e => { e.preventDefault(); setGrab(side, !player['grab' + side]); });
+    btn.addEventListener('contextmenu', e => e.preventDefault());
+});
+// ПК: Пробел / Shift — обе руки, Z — левая, C — правая
+const GRAB_KEYS = { Space: ['L', 'R'], ShiftLeft: ['L', 'R'], KeyZ: ['L'], KeyC: ['R'] };
 const isTyping = () => document.activeElement && document.activeElement.tagName === 'INPUT';
-window.addEventListener('keydown', e => { if ((e.code === 'Space' || e.code === 'ShiftLeft') && !isTyping()) { e.preventDefault(); setGrab(true); } });
-window.addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'ShiftLeft') setGrab(false); });
+window.addEventListener('keydown', e => { if (GRAB_KEYS[e.code] && !isTyping()) { e.preventDefault(); GRAB_KEYS[e.code].forEach(s => setGrab(s, true)); } });
+window.addEventListener('keyup', e => { if (GRAB_KEYS[e.code]) GRAB_KEYS[e.code].forEach(s => setGrab(s, false)); });
 
 // ---------- Раскладка кнопок: позиция (отступ центра от краёв) и размер ----------
 const LAYOUT_KEY = 'gilla_layout_v1';
-const LAYOUT_NAMES = { 'joy-left': 'Левый стик', 'joy-right': 'Правый стик', 'btn-turn-left': 'Поворот ↺', 'btn-turn-right': 'Поворот ↻', 'btn-emote-bar': 'Сигналы', 'btn-tag-toggle': 'Салочки', 'btn-grab': 'Хват' };
+const LAYOUT_NAMES = { 'joy-left': 'Левый стик', 'joy-right': 'Правый стик', 'btn-turn-left': 'Поворот ↺', 'btn-turn-right': 'Поворот ↻', 'btn-emote-bar': 'Сигналы', 'btn-tag-toggle': 'Салочки', 'btn-grab': 'Хват (правая)', 'btn-grab-l': 'Хват (левая)' };
 const LAYOUT_DEFAULTS = {
     'joy-left':      { ax: 'l', dx: 90, ay: 'b', dy: 94, s: 1 },
     'joy-right':     { ax: 'r', dx: 90, ay: 'b', dy: 94, s: 1 },
@@ -3278,7 +3321,8 @@ const LAYOUT_DEFAULTS = {
     'btn-emote-bar': { ax: 'l', dx: 112, ay: 'b', dy: 198, s: 1 },
     'btn-turn-right':{ ax: 'r', dx: 40, ay: 'b', dy: 198, s: 1 },
     'btn-tag-toggle':{ ax: 'r', dx: 130, ay: 'b', dy: 198, s: 1 },
-    'btn-grab':      { ax: 'r', dx: 62, ay: 'b', dy: 267, s: 1 }
+    'btn-grab':      { ax: 'r', dx: 62, ay: 'b', dy: 267, s: 1 },
+    'btn-grab-l':    { ax: 'l', dx: 62, ay: 'b', dy: 267, s: 1 }
 };
 const layout = {};
 function loadLayout() {
@@ -4354,7 +4398,10 @@ function initGX() {
     // Профиль
     if (SV.name) { $id('player-name-input').value = SV.name; multiplayer.nickname = SV.name; }
     if (MAPS[SV.map] && SV.map !== 'tutorial') markMap(SV.map);
-    applyGfx(SV.set.gfx); bindSettings(); applyEquip(); refreshWallet(); syncSwatches(); renderShop();
+    const detailSel = document.getElementById('set-detail');
+detailSel.value = detailLevel();
+detailSel.addEventListener('change', () => { try { localStorage.setItem('gilla_detail', detailSel.value); } catch (e) {} addDetails(); });
+applyGfx(SV.set.gfx); bindSettings(); applyEquip(); refreshWallet(); syncSwatches(); renderShop();
     const pickMenuMode = (id) => { GX.pendingMode = id; renderModeButtons($id('menu-modes'), pickMenuMode, id); };
     renderModeButtons($id('menu-modes'), pickMenuMode, GX.pendingMode);
     // HUD-кнопки
