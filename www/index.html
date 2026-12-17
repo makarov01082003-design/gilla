@@ -4489,5 +4489,72 @@ window.onload = function () {
   });
 })();
 </script>
+<script>
+// Режим разработчика. Настоящие валюты и покупки не перезаписываются: после выхода из аккаунта всё как было.
+(() => {
+  const DEV = 'makarov01082003@gmail.com';
+  const isDev = () => { try { return (localStorage.getItem('gilla_mail') || '').toLowerCase() === DEV; } catch (e) { return false; } };
+  const real = { gold: SV.gold, crystals: SV.crystals, own: SV.own };
+  const all = new Proxy({}, { get: () => 1, set: () => true });
+  for (const k of ['gold', 'crystals']) Object.defineProperty(SV, k, { enumerable: true, get: () => isDev() ? 999999999 : real[k], set: v => { if (!isDev()) real[k] = v; } });
+  Object.defineProperty(SV, 'own', { enumerable: true, get: () => isDev() ? all : real.own, set: v => { real.own = v; } });
+  SV.toJSON = function () { return Object.assign({}, this, real); };
+
+  const wallet = refreshWallet;
+  refreshWallet = function () {
+    wallet();
+    if (isDev()) for (const id of ['hud-gold', 'hud-crystals', 'shop-gold', 'shop-crystals']) { const el = document.getElementById(id); if (el) el.textContent = '∞'; }
+  };
+
+  function receive(g) {
+    if (g.key === 'gold' || g.key === 'crystals') real[g.key] += Math.max(0, Math.min(100000, g.n | 0));
+    else if (typeof g.key === 'string') real.own[g.key] = 1;
+    Save.save(); refreshWallet(); renderShop();
+    showToast('🎁 Подарок от разработчика: ' + String(g.title).replace(/[<>&]/g, ''), 'text-emerald-300 border-emerald-500/40');
+  }
+  const onData = multiplayer.onData;
+  multiplayer.onData = function (d, conn) {
+    if (!d || d.t !== 'gift') return onData.call(this, d, conn);
+    if (!d.to || (this.peer && d.to === this.peer.id)) receive(d);
+    if (this.isHost) this.hostBroadcast(d, conn && conn.peer);
+  };
+
+  const css = 'color:#000;padding:8px;border-radius:8px';
+  const panel = document.createElement('div');
+  panel.style.cssText = 'display:none;flex-direction:column;gap:8px;border-top:1px solid #475569;padding-top:10px';
+  panel.innerHTML = '<b>🛠️ Разработчик: выдать</b><select style="' + css + '"></select><select style="' + css + '"></select><input type="number" value="100" min="1" style="' + css + '"><button type="button" style="background:#9333ea;padding:10px;border-radius:8px">Выдать</button>';
+  document.getElementById('auth-box').firstElementChild.appendChild(panel);
+  const [who, what] = panel.querySelectorAll('select');
+  what.add(new Option('🪙 Золото (по числу ниже)', 'gold'));
+  what.add(new Option('💎 Кристаллы (по числу ниже)', 'crystals'));
+  for (const [tab, label] of SHOP_TABS) for (const it of shopItems(tab)) if (!it.free) what.add(new Option(label + ': ' + it.n, tab + ':' + it.id));
+  function fill() {
+    const old = who.value; who.length = 0;
+    who.add(new Option('Всем в комнате', ''));
+    for (const [id, p] of multiplayer.remotePlayers) who.add(new Option((p && p.name) || id.slice(-6), id));
+    who.value = old; if (who.selectedIndex < 0) who.selectedIndex = 0;
+  }
+  who.addEventListener('focus', fill);
+  panel.querySelector('button').addEventListener('click', () => {
+    if (!isDev()) return;
+    const g = { t: 'gift', to: who.value, key: what.value, n: +panel.querySelector('input').value, title: what.selectedOptions[0].text };
+    if (multiplayer.isHost && multiplayer.remotePlayers.size) multiplayer.hostBroadcast(g, null);
+    else if (multiplayer.hostConn && multiplayer.hostConn.open) multiplayer.hostConn.send(g);
+    else return showToast('Сначала зайдите в комнату с игроками', 'text-amber-300 border-amber-500/40');
+    showToast('🎁 Отправлено', 'text-emerald-300 border-emerald-500/40');
+  });
+
+  let was = null;
+  function update() {
+    const on = isDev();
+    if (on === was) return;
+    was = on; panel.style.display = on ? 'flex' : 'none';
+    if (on) fill();
+    refreshWallet(); renderShop();
+  }
+  document.getElementById('btn-account').addEventListener('click', fill);
+  setInterval(update, 1000); update();
+})();
+</script>
 </body>
 </html>
