@@ -4239,6 +4239,7 @@ const csString = () => [SV.eq.hat, SV.eq.glasses, SV.eq.trail].join('|');
 
 /* ----- Превью гориллы в магазине (рисуется в маленький canvas) ----- */
 const Preview = {
+    yaw: Math.PI,
     W: 150, H: 190, scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 150 / 190, 0.1, 20), rt: null, body: null, buf: null, cv: null, ctx: null, img: null, arms: [], fr: 0,
     init() {
         this.cv = $id('shop-preview'); this.ctx = this.cv.getContext('2d'); this.cv.width = this.W; this.cv.height = this.H;
@@ -4257,7 +4258,7 @@ function previewActive() { const d = $id('shop-det'); return d && d.open && $id(
 function renderPreview(now) {
     if ((Preview.fr++ % 3) !== 0) return;
     const g = Preview.body.group, t = now;
-    g.rotation.y = Math.sin(t * 0.9) * 0.9;
+    g.rotation.y = Preview.yaw;
     const q = new THREE.Quaternion().setFromAxisAngle(_up, g.rotation.y);
     [-1, 1].forEach((s, i) => positionArm(Preview.arms[i], new THREE.Vector3(s * 0.36, -0.26, -0.06).applyQuaternion(q), new THREE.Vector3(s * 0.46, -0.62 + Math.sin(t * 2 + i) * 0.03, -0.62).applyQuaternion(q)));
     const old = renderer.getRenderTarget();
@@ -4396,6 +4397,14 @@ function leaveTutorial() { markMap('jungle'); loadMap('jungle'); }
 /* ----- Инициализация и привязка ----- */
 function initGX() {
     Race.init(); Preview.init();
+// вращение персонажа пальцем или мышью
+{
+    const cv = document.getElementById('shop-preview'); let x = null;
+    cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+    cv.addEventListener('pointerdown', e => { x = e.clientX; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', e => { if (x !== null) { Preview.yaw += (e.clientX - x) * 0.025; x = e.clientX; } });
+    for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => { x = null; });
+}
     // Профиль
     if (SV.name) { $id('player-name-input').value = SV.name; multiplayer.nickname = SV.name; }
     if (MAPS[SV.map] && SV.map !== 'tutorial') markMap(SV.map);
@@ -4625,6 +4634,16 @@ admin.querySelector('button').addEventListener('click', async () => {
     msg.textContent = 'Отправлено. Игрок получит подарок, когда будет в игре';
   } catch (e) { msg.textContent = e.message; }
 });
+
+// консоль: отдельная кнопка в меню, панель админа вверху окна
+box.insertBefore(admin, box.children[1]);
+const consoleBtn = document.createElement('button');
+consoleBtn.id = 'btn-console'; consoleBtn.type = 'button'; consoleBtn.textContent = '👑 Консоль разработчика';
+consoleBtn.style.cssText = 'display:none;width:100%;margin:8px 0;padding:12px;border-radius:12px;background:#7e22ce;color:#fff;font-weight:800;flex-shrink:0';
+$('shop-det').before(consoleBtn);
+consoleBtn.addEventListener('click', () => { $('btn-account').click(); $('auth-box').scrollTop = 0; });
+const showConsole = () => { consoleBtn.style.display = ls('gilla_mail').toLowerCase() === ADMIN ? 'block' : 'none'; };
+setInterval(showConsole, 1000); showConsole();
 
 let busy = false, loaded = '';
 async function poll() {
