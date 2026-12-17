@@ -34,6 +34,15 @@
             -webkit-user-select: text;
         }
 
+        /* GX-LOOK: мягкая виньетка как в кино */
+        #gx-vignette {
+            position: fixed;
+            inset: 0;
+            z-index: 2;
+            pointer-events: none;
+            background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 58%, rgba(0, 14, 10, 0.36) 100%);
+        }
+
         /* Игровой 3D Canvas */
         #game-canvas {
             position: fixed;
@@ -240,6 +249,7 @@
     <div id="rotate-lock"><div class="ph">📱</div><div style="font-weight:900;font-size:20px">Переверните телефон</div><div style="color:#94a3b8;font-size:13px">GILLA 3D играется только в горизонтальном положении</div></div>
     <!-- 3D Сцена -->
     <canvas id="game-canvas"></canvas>
+    <div id="gx-vignette"></div>
 
     <!-- Выделенный слой свайп-обзора камеры (не перекрывает HUD, джойстики и меню!) -->
     <div id="touch-look-zone"></div>
@@ -1029,6 +1039,15 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputEncoding = THREE.sRGBEncoding;
+// GX-LOOK: кинематографичная тональная коррекция (ACES) и мягкие отражения неба
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+try {
+    const _MSBase = THREE.MeshStandardMaterial;
+    THREE.MeshStandardMaterial = class extends _MSBase {
+        constructor(p) { super(p); if (!p || p.envMapIntensity === undefined) this.envMapIntensity = 0.45; }
+    };
+} catch (e) {}
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x68a894);
@@ -1054,7 +1073,7 @@ window.addEventListener('resize', () => {
 const hemiLight = new THREE.HemisphereLight(0xdcfce7, 0x1e3a29, 0.95);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+const sunLight = new THREE.DirectionalLight(0xfff1d0, 1.3);
 sunLight.position.set(28, 48, 22);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
@@ -1066,6 +1085,9 @@ sunLight.shadow.camera.left = -dShadow;
 sunLight.shadow.camera.right = dShadow;
 sunLight.shadow.camera.top = dShadow;
 sunLight.shadow.camera.bottom = -dShadow;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.03;
+sunLight.shadow.radius = 2.5;
 scene.add(sunLight);
 
 // Материалы (цвет + bump-карта)
@@ -1091,6 +1113,9 @@ const mats = {
     gold: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85, emissive: 0x713f12, emissiveIntensity: 0.3 }),
     crystal: new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.2, emissive: 0x0284c7, emissiveIntensity: 0.55 })
 };
+
+// GX-LOOK: блеск металла, золота и кристаллов
+mats.metal.envMapIntensity = 1.3; mats.gold.envMapIntensity = 1.5; mats.crystal.envMapIntensity = 1.0; mats.hazard.envMapIntensity = 0.8; mats.glass.envMapIntensity = 1.0;
 
 // Небесный купол
 const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false }));
@@ -1676,6 +1701,40 @@ function addDetails() {
     }
 }
 
+/* ===== GX-LOOK: отражения неба (IBL) + тональная коррекция по картам ===== */
+let _pmrem = null, _envRT = null, _envKey = '';
+function updateEnvMap(cfg, q) {
+    try {
+        if (!cfg) return;
+        q = q || (SV && SV.set && SV.set.gfx) || 'high';
+        renderer.toneMapping = cfg.sky ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+        if (!cfg.sky || q === 'low') { scene.environment = null; hemiLight.intensity = cfg.hemi[2]; return; }
+        const key = cfg.sky.join(',');
+        if (!_envRT || key !== _envKey) {
+            if (!_pmrem) _pmrem = new THREE.PMREMGenerator(renderer);
+            const R = 50, geo = new THREE.SphereGeometry(R, 24, 12), p = geo.attributes.position, col = [];
+            const top = new THREE.Color(cfg.sky[0]).convertSRGBToLinear(), mid = new THREE.Color(cfg.sky[1]).convertSRGBToLinear(), hor = new THREE.Color(cfg.sky[2]).convertSRGBToLinear(), tmp = new THREE.Color();
+            for (let i = 0; i < p.count; i++) {
+                const y = p.getY(i) / R;
+                if (y >= 0) { tmp.copy(hor).lerp(mid, Math.min(1, y * 2.5)); if (y > 0.4) tmp.lerp(top, Math.min(1, (y - 0.4) / 0.6)); }
+                else tmp.copy(hor).multiplyScalar(0.45);
+                col.push(tmp.r, tmp.g, tmp.b);
+            }
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+            const es = new THREE.Scene();
+            es.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+            const sun = new THREE.Mesh(new THREE.SphereGeometry(5, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff1c9 }));
+            sun.position.set(28, 48, 22).normalize().multiplyScalar(44); es.add(sun);
+            const rt = _pmrem.fromScene(es, 0.04);
+            if (_envRT) _envRT.dispose();
+            _envRT = rt; _envKey = key;
+            geo.dispose();
+        }
+        scene.environment = _envRT.texture;
+        hemiLight.intensity = cfg.hemi[2] * 0.8;
+    } catch (e) { scene.environment = null; }
+}
+
 function loadMap(id) {
     if (!MAPS[id]) id = 'jungle';
     const cfg = MAPS[id];
@@ -1689,8 +1748,10 @@ function loadMap(id) {
         skyMesh.material.map = ProceduralTextures.getSky(cfg.sky);
         skyMesh.material.needsUpdate = true; skyMesh.visible = true;
     } else skyMesh.visible = false;
+    updateEnvMap(cfg);
     currentSpawn = cfg.build() || cfg.spawn;
     addDetails();
+    try { scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); }); } catch (e) {}
     player.gold = 0; player.crystals = 0;
     refreshWallet();
     respawn();
@@ -1818,6 +1879,7 @@ function furTexture(hex, pattern = 'none') {
             }
             for (let i = 0; i < 220; i++) { x.fillStyle = `rgba(255,255,255,${0.4 + R() * 0.6})`; x.fillRect(R() * 512, R() * 512, 1 + R() * 2.2, 1 + R() * 2.2); }
         }
+        drawExtraPattern(pattern, x, R);
         tex.needsUpdate = true;
     }
     furCache.set(key, tex);
@@ -1853,6 +1915,36 @@ const PATTERNS = {
     camo: { n: 'Камуфляж', i: '🪖', p: { g: 15 } }, galaxy: { n: 'Галактика', i: '🌌', p: { c: 16 } }
 };
 
+/* ----- Новая косметика ----- */
+const _part = (g, geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, glow = 0) => {
+    const m = _mesh(geo, _cm(color, { emissive: color, emissiveIntensity: glow, roughness: 0.35, metalness: 0.3 }), x, y, z);
+    m.rotation.set(rx, ry, rz); g.add(m); return g;
+};
+const _ball = r => new THREE.SphereGeometry(r, 16, 12), _cyl = (a, b, h) => new THREE.CylinderGeometry(a, b, h, 28), _ring = (r, t, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, 10, 40, arc), _box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+Object.assign(HATS, {
+    wizard: { n: 'Волшебник', i: '🧙', p: { c: 10 }, b() { const g = new THREE.Group(); _part(g, _cyl(0.42, 0.42, 0.025), 0x4c1d95); _part(g, new THREE.ConeGeometry(0.24, 0.6, 28), 0x5b21b6, 0, 0.3); _part(g, _ring(0.225, 0.022), 0xfacc15, 0, 0.06, 0, Math.PI / 2); for (let i = 0; i < 9; i++) { const y = 0.12 + i * 0.045, r = 0.24 * (1 - y / 0.6), a = i * 2.4; _part(g, new THREE.OctahedronGeometry(0.025), 0xfde047, Math.sin(a) * r, y, Math.cos(a) * r, 0, 0, 0, 0.8); } return g; } },
+    halo: { n: 'Нимб', i: '😇', p: { c: 8 }, b() { const g = new THREE.Group(); _part(g, _ring(0.22, 0.03), 0xfde047, 0, 0.2, 0, Math.PI / 2, 0, 0, 1); _part(g, _ring(0.27, 0.007), 0xfef9c3, 0, 0.2, 0, Math.PI / 2, 0, 0, 1); return g; } },
+    phones: { n: 'Наушники', i: '🎧', p: { g: 14 }, b() { const g = new THREE.Group(); _part(g, _ring(0.34, 0.028, Math.PI), 0x1f2937, 0, -0.31); for (const s of [-1, 1]) { _part(g, _cyl(0.11, 0.11, 0.09), 0x111827, s * 0.35, -0.31, 0, 0, 0, Math.PI / 2); _part(g, _ring(0.075, 0.014), 0x22d3ee, s * 0.4, -0.31, 0, 0, Math.PI / 2, 0, 1); } return g; } },
+    pirate: { n: 'Пират', i: '🏴‍☠️', p: { g: 18 }, b() { const g = new THREE.Group(); _part(g, _cyl(0.2, 0.3, 0.2), 0x111827, 0, 0.08); _part(g, _cyl(0.43, 0.43, 0.03), 0x1f2937, 0, -0.01); _part(g, _ring(0.43, 0.012), 0xfacc15, 0, 0, 0, Math.PI / 2); _part(g, _ball(0.055), 0xf8fafc, 0, 0.11, -0.25); for (const s of [-1, 1]) _part(g, _box(0.17, 0.022, 0.015), 0xf8fafc, 0, 0.07, -0.275, 0, 0, s * 0.6); return g; } },
+    santa: { n: 'Санта', i: '🎅', p: { g: 16 }, b() { const g = new THREE.Group(); _part(g, new THREE.ConeGeometry(0.27, 0.45, 28), 0xdc2626, 0.04, 0.2, 0, 0, 0, -0.25); _part(g, _ring(0.265, 0.055), 0xf8fafc, 0, 0, 0, Math.PI / 2); _part(g, _ball(0.075), 0xffffff, 0.105, 0.43); return g; } }
+});
+Object.assign(GLASSES, {
+    monocle: { n: 'Монокль', i: '🧐', p: { g: 10 }, b() { const g = new THREE.Group(); _part(g, _ring(0.075, 0.012), 0xfacc15, 0.095); for (let i = 0; i < 8; i++) _part(g, _ball(0.009), 0xfacc15, 0.17 + i * 0.008, -0.03 - i * 0.03); return g; } },
+    cyber: { n: 'Кибер-глаз', i: '🤖', p: { c: 9 }, b() { const g = new THREE.Group(); _part(g, _box(0.4, 0.025, 0.025), 0x64748b, 0, 0.06); _part(g, _cyl(0.075, 0.075, 0.05), 0x334155, -0.095, 0, 0, Math.PI / 2); _part(g, _ball(0.04), 0xef4444, -0.095, 0, -0.025, 0, 0, 0, 1); _part(g, _box(0.13, 0.07, 0.015), 0x22d3ee, 0.095, 0, 0, 0, 0, 0, 0.7); return g; } },
+    stars: { n: 'Звёзды', i: '🤩', p: { g: 14 }, b() { const g = new THREE.Group(); for (const s of [-1, 1]) { for (const a of [0, Math.PI]) _part(g, new THREE.CircleGeometry(0.085, 3), 0xfacc15, s * 0.095, 0, -0.004, 0, Math.PI, a, 0.6); _part(g, _ball(0.025), 0x111827, s * 0.095, 0, -0.012); } _part(g, _box(0.07, 0.015, 0.015), 0xfacc15); return g; } }
+});
+Object.assign(TRAILS, { lava: { n: 'Лава', i: '🌋', p: { c: 12 } }, galaxy: { n: 'Космос', i: '🌌', p: { c: 16 } }, candy: { n: 'Конфета', i: '🍬', p: { g: 20 } }, matrix: { n: 'Матрица', i: '💻', p: { c: 10 } } });
+FUR_PREMIUM.push({ hex: '#dc2626', n: 'Рубин', p: { g: 8 } }, { hex: '#1d4ed8', n: 'Сапфир', p: { g: 8 } }, { hex: '#7c3aed', n: 'Аметист', p: { g: 10 } }, { hex: '#2dd4bf', n: 'Бирюза', p: { g: 10 } });
+Object.assign(PATTERNS, { zebra: { n: 'Зебра', i: '🦓', p: { g: 12 } }, lightning: { n: 'Молнии', i: '⚡', p: { c: 10 } }, hearts: { n: 'Сердца', i: '💖', p: { g: 14 } }, lavafur: { n: 'Магма', i: '🔥', p: { c: 14 } } });
+function drawExtraPattern(kind, x, R) {
+    const path = (pts, color, w) => { x.strokeStyle = color; x.lineWidth = w; x.lineJoin = x.lineCap = 'round'; x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.stroke(); };
+    const zig = (n, dx) => { let a = R() * 512, b = R() * 512; const pts = [[a, b]]; for (let k = 0; k < n; k++) pts.push([a += (R() - 0.5) * dx, b += 20 + R() * 35]); return pts; };
+    if (kind === 'zebra') for (let i = 0; i < 12; i++) path([0, 1, 2, 3, 4].map(k => [k * 128, i * 46 + (k % 2) * 30 + R() * 14]), 'rgba(248,250,252,0.85)', 9 + R() * 12);
+    if (kind === 'lightning') for (let i = 0; i < 16; i++) { const p = zig(4, 90); path(p, 'rgba(56,189,248,0.6)', 12); path(p, '#fef9c3', 4); }
+    if (kind === 'lavafur') { x.fillStyle = 'rgba(20,6,4,0.75)'; x.fillRect(0, 0, 512, 512); for (let i = 0; i < 40; i++) { const p = zig(5, 80); path(p, 'rgba(239,68,68,0.75)', 9); path(p, '#fbbf24', 3); } }
+    if (kind === 'hearts') for (let i = 0; i < 42; i++) { const a = R() * 512, b = R() * 512, r = 9 + R() * 11; x.fillStyle = i % 3 ? '#f43f5e' : '#fbcfe8'; x.beginPath(); x.moveTo(a, b + r); x.bezierCurveTo(a - r * 2, b - r * 0.4, a - r * 0.5, b - r * 1.6, a, b - r * 0.4); x.bezierCurveTo(a + r * 0.5, b - r * 1.6, a + r * 2, b - r * 0.4, a, b + r); x.fill(); }
+}
+
 function applyCosmetics(body, hat, glasses) {
     const key = hat + '|' + glasses;
     if (body._csKey === key) return;
@@ -1876,7 +1968,7 @@ function decorate(slot, id) {
     else if (id === 'tophat') { add(ring(0.205, 0.022), 0xdc2626, 0, 0.055, 0, Math.PI / 2); add(new THREE.BoxGeometry(0.075, 0.055, 0.02), 0xfacc15, 0, 0.055, -0.225); add(ring(0.2, 0.01), 0x374151, 0, 0.32, 0, Math.PI / 2); }
     else if (id === 'viking') { add(ring(0.315, 0.024), 0x92400e, 0, 0.01, 0, Math.PI / 2); around(12, 0.335, 0.012, 0.018, [0xfacc15]); add(ring(0.315, 0.014), 0x9ca3af, 0, 0, 0, 0, Math.PI / 2); }
     else if (id === 'crown') { around(10, 0.235, 0.05, 0.028, [0xef4444, 0x3b82f6, 0x22c55e]); add(ring(0.23, 0.014), 0xfef08a, 0, 0.005, 0, Math.PI / 2); }
-    else for (const s of [-1, 1]) {
+    else if (GLASSES[id] && id !== 'monocle') for (const s of [-1, 1]) {
         add(new THREE.BoxGeometry(0.014, 0.018, 0.34), 0x1f2937, s * 0.215, 0.01, 0.17, 0, s * 0.3);
         add(ball(0.016), 0xe5e7eb, s * 0.175, 0.015, -0.005);
     }
@@ -1892,6 +1984,10 @@ const _trailTex = (() => {
 const _tc = new THREE.Color();
 function trailColor(kind, f, t, i, out) {
     switch (kind) {
+        case 'lava': out.setRGB(1, 0.55 * f * (0.6 + 0.4 * Math.sin(t * 9 + i)), 0); break;
+        case 'galaxy': out.setHSL(0.6 + 0.25 * Math.sin(t * 2 + i * 0.4), 0.9, i % 5 ? 0.55 : 0.95); break;
+        case 'candy': if (i % 2) out.setRGB(1, 0.35, 0.7); else out.setRGB(0.5, 0.95, 1); break;
+        case 'matrix': out.setRGB(0.05, 0.35 + 0.65 * Math.abs(Math.sin(t * 6 + i * 1.7)), 0.15); break;
         case 'fire': out.setRGB(1, 0.2 + 0.6 * f, 0.04); break;
         case 'ice': out.setRGB(0.45 + 0.45 * (1 - f), 0.88, 1); break;
         case 'rainbow': out.setHSL((t * 0.6 + i * 0.05) % 1, 1, 0.55); break;
@@ -4354,6 +4450,7 @@ function applyGfx(q) {
     const sz = q === 'high' ? 2048 : 1024;
     if (sunLight.shadow.mapSize.width !== sz) { sunLight.shadow.mapSize.set(sz, sz); if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; } }
     camera.far = q === 'low' ? 200 : 600; camera.updateProjectionMatrix();
+    updateEnvMap(MAPS[currentMap], q);
     scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
     document.querySelectorAll('#gfx-btns button').forEach(b => b.classList.toggle('sel', b.dataset.q === q));
 }
