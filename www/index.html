@@ -4477,7 +4477,7 @@ window.GX_DEV = { SV, Save, multiplayer, SHOP_TABS, shopItems, showToast, render
     const act = e.target.dataset.auth, msg = $('auth-msg');
     if (!act) return;
     if (act === 'close') { $('auth-box').style.display = 'none'; return; }
-    if (act === 'logout') { store(''); title(); msg.textContent = 'Вы вышли'; return; }
+    if (act === 'logout') { store(''); try { localStorage.removeItem('gilla_rt'); } catch (x) {} title(); msg.textContent = 'Вы вышли'; return; }
     const email = $('auth-mail').value.trim(), password = $('auth-pass').value;
     const body = act === 'sendOobCode' ? { requestType: 'PASSWORD_RESET', email } : { email, password, returnSecureToken: true };
     msg.textContent = 'Подождите…';
@@ -4486,7 +4486,7 @@ window.GX_DEV = { SV, Save, multiplayer, SHOP_TABS, shopItems, showToast, render
       const d = await r.json();
       if (!r.ok) { const code = d.error.message.split(' ')[0]; msg.textContent = ERR[code] || 'Ошибка: ' + d.error.message; return; }
       if (act === 'sendOobCode') { msg.textContent = 'Письмо для сброса отправлено'; return; }
-      store(d.email); $('auth-pass').value = ''; title(); msg.textContent = 'Готово';
+      store(d.email); try { localStorage.setItem('gilla_rt', d.refreshToken); } catch (x) {} $('auth-pass').value = ''; title(); msg.textContent = 'Готово';
     } catch (err) { msg.textContent = 'Нет связи с сервером'; }
   });
 })();
@@ -4535,7 +4535,7 @@ window.GX_DEV = { SV, Save, multiplayer, SHOP_TABS, shopItems, showToast, render
   function fill() {
     const old = who.value; who.length = 0;
     who.add(new Option('Всем в комнате', ''));
-    for (const [id, p] of multiplayer.remotePlayers) who.add(new Option((p && p.name) || id.slice(-6), id));
+    for (const [id, p] of multiplayer.remotePlayers) who.add(new Option((p && p.nickname) || id.slice(-6), id));
     who.value = old; if (who.selectedIndex < 0) who.selectedIndex = 0;
   }
   who.addEventListener('focus', fill);
@@ -4559,6 +4559,95 @@ window.GX_DEV = { SV, Save, multiplayer, SHOP_TABS, shopItems, showToast, render
   document.getElementById('btn-account').addEventListener('click', fill);
   setInterval(update, 1000); update();
 })();
+</script>
+<script type="module">
+// Уникальные ники и подарки по нику (Firestore)
+const { SV, Save, multiplayer, showToast, renderShop } = window.GX_DEV;
+const KEY = 'AIzaSyB-iwOMkgmhYH3Hlf-EfiNeqpIM_83XaQw', ADMIN = 'makarov01082003@gmail.com';
+const ls = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const $ = id => document.getElementById(id);
+let ses = null;
+async function session() {
+  const rt = ls('gilla_rt');
+  if (!rt) { ses = null; throw new Error('Выйдите из аккаунта и войдите снова'); }
+  if (ses && ses.rt === rt && Date.now() < ses.until) return ses;
+  const r = await fetch('https://securetoken.googleapis.com/v1/token?key=' + KEY, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: rt }) });
+  if (!r.ok) throw new Error('Войдите в аккаунт заново');
+  const d = await r.json();
+  const pid = JSON.parse(atob(d.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).aud;
+  return ses = { rt, token: d.id_token, uid: d.user_id, until: Date.now() + 3000000, base: 'https://firestore.googleapis.com/v1/projects/' + pid + '/databases/(default)/documents' };
+}
+async function db(method, path, body) {
+  const s = await session();
+  const r = await fetch(s.base + path, { method, headers: { Authorization: 'Bearer ' + s.token }, body: body && JSON.stringify(body) });
+  if (r.status === 404 && method === 'GET') return null;
+  if (!r.ok) { const e = new Error(r.status === 403 ? 'Нет доступа: проверьте правила Firestore' : 'Ошибка базы ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+const S = v => ({ stringValue: v });
+const key = n => encodeURIComponent(n.trim().toLowerCase());
+
+const css = 'color:#000;padding:10px;border-radius:8px';
+const box = $('auth-box').firstElementChild;
+const make = html => { const el = document.createElement('div'); el.style.cssText = 'display:flex;flex-direction:column;gap:8px;border-top:1px solid #475569;padding-top:10px'; el.innerHTML = html; box.appendChild(el); return el; };
+const btn = t => '<button type="button" style="background:#9333ea;padding:10px;border-radius:8px">' + t + '</button>';
+const nickBox = make('<b>Никнейм</b><input maxlength="16" placeholder="3–16 букв, цифр или _" style="' + css + '">' + btn('Занять ник') + '<div></div>');
+const admin = make('<b>👑 Админ: выдать по нику</b><input placeholder="Ник игрока" style="' + css + '"><select style="' + css + '"></select><input type="number" value="100" min="1" style="' + css + '">' + btn('Выдать') + '<div></div>');
+const what = admin.querySelector('select');
+for (const o of box.querySelectorAll('select')[1].options) what.add(new Option(o.text, o.value));
+
+// ник в меню меняется только через «Аккаунт»
+const nameInput = $('player-name-input');
+nameInput.readOnly = true;
+nameInput.addEventListener('click', () => $('btn-account').click());
+function setNick(n) { multiplayer.nickname = nameInput.value = SV.name = n; Save.save(); }
+
+nickBox.querySelector('button').addEventListener('click', async () => {
+  const nick = nickBox.querySelector('input').value.trim(), msg = nickBox.querySelector('div');
+  if (!/^[a-zа-яё0-9_]{3,16}$/i.test(nick) || /^gilla_/i.test(nick)) { msg.textContent = 'Такой ник нельзя: 3–16 букв, цифр или _, не с Gilla_'; return; }
+  try {
+    const s = await session(), me = await db('GET', '/users/' + s.uid), old = me && me.fields.nick.stringValue;
+    const taken = await db('GET', '/nicks/' + key(nick));
+    if (taken && taken.fields.uid.stringValue !== s.uid) { msg.textContent = 'Этот ник уже занят'; return; }
+    if (!taken) await db('POST', '/nicks?documentId=' + key(nick), { fields: { uid: S(s.uid) } });
+    await db('PATCH', '/users/' + s.uid, { fields: { nick: S(nick) } });
+    if (old && key(old) !== key(nick)) await db('DELETE', '/nicks/' + key(old));
+    setNick(nick); msg.textContent = 'Ник ваш!';
+  } catch (e) { msg.textContent = e.status === 409 ? 'Этот ник уже занят' : e.message; }
+});
+
+admin.querySelector('button').addEventListener('click', async () => {
+  const [nick, num] = admin.querySelectorAll('input'), msg = admin.querySelector('div');
+  try {
+    const p = nick.value.trim() && await db('GET', '/nicks/' + key(nick.value));
+    if (!p) { msg.textContent = 'Игрок с таким ником не найден'; return; }
+    await db('POST', '/gifts', { fields: { to: p.fields.uid, key: S(what.value), n: { integerValue: String(Math.max(1, Math.min(100000, num.value | 0))) } } });
+    msg.textContent = 'Отправлено. Игрок получит подарок, когда будет в игре';
+  } catch (e) { msg.textContent = e.message; }
+});
+
+let busy = false, loaded = '';
+async function poll() {
+  admin.style.display = ls('gilla_mail').toLowerCase() === ADMIN ? 'flex' : 'none';
+  if (busy || !ls('gilla_rt')) return;
+  busy = true;
+  try {
+    const s = await session();
+    if (loaded !== s.uid) { const me = await db('GET', '/users/' + s.uid); if (me) setNick(me.fields.nick.stringValue); loaded = s.uid; }
+    const rows = await db('POST', ':runQuery', { structuredQuery: { from: [{ collectionId: 'gifts' }], where: { fieldFilter: { field: { fieldPath: 'to' }, op: 'EQUAL', value: S(s.uid) } }, limit: 20 } });
+    for (const { document: g } of rows) {
+      if (!g) continue;
+      await db('DELETE', '/gifts/' + g.name.split('/').pop());
+      const k = g.fields.key.stringValue, n = Number(g.fields.n.integerValue);
+      if (k === 'gold' || k === 'crystals') SV[k] += n; else SV.own[k] = 1;
+      Save.save(); window.GX_DEV.refreshWallet(); renderShop();
+      showToast('🎁 Вам подарок от админа!', 'text-emerald-300 border-emerald-500/40');
+    }
+  } catch (e) {}
+  busy = false;
+}
+$('btn-account').addEventListener('click', poll);
+setInterval(poll, 30000); poll();
 </script>
 </body>
 </html>
