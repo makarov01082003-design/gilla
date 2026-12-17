@@ -469,6 +469,7 @@
                 <div class="gx-set"><label>Графика (для слабых телефонов — «Низкая»)</label></div>
                 <div id="gfx-btns" class="gx-tabs"><button type="button" class="gx-btn" data-q="low">Низкая</button><button type="button" class="gx-btn" data-q="mid">Средняя</button><button type="button" class="gx-btn" data-q="high">Высокая</button></div>
                 <div class="gx-set"><label for="set-detail">Детальность карт</label><select id="set-detail" style="background:#0f172a;color:#fff;border-radius:8px;padding:4px 8px"><option value="off">Низкая</option><option value="mid">Средняя</option><option value="high">Высокая</option></select></div>
+                <button id="btn-account" type="button" style="background:#1d4ed8;color:#fff;border-radius:8px;padding:8px;margin:6px 0;width:100%">Аккаунт</button>
                 <button id="btn-reset-progress" type="button" class="gx-btn" style="margin-top:12px;color:#fda4af;border-color:rgba(244,63,94,.4)">🗑️ Стереть весь прогресс</button>
             </div></details>
 
@@ -4448,6 +4449,45 @@ function animateLoop(now = performance.now()) {
 window.onload = function () {
     animateLoop();
 };
+</script>
+<div id="auth-box" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(2,6,23,.92);color:#fff;overflow:auto;padding:24px">
+  <div style="max-width:320px;margin:0 auto;display:flex;flex-direction:column;gap:10px">
+    <b id="auth-title">Вход по почте</b>
+    <input id="auth-mail" type="email" placeholder="Почта" autocomplete="email" style="color:#000;padding:10px;border-radius:8px">
+    <input id="auth-pass" type="password" placeholder="Пароль (от 6 символов)" style="color:#000;padding:10px;border-radius:8px">
+    <button type="button" data-auth="signInWithPassword" style="background:#16a34a;padding:10px;border-radius:8px">Войти</button>
+    <button type="button" data-auth="signUp" style="background:#1d4ed8;padding:10px;border-radius:8px">Зарегистрироваться</button>
+    <button type="button" data-auth="sendOobCode">Забыли пароль?</button>
+    <button type="button" data-auth="logout">Выйти из аккаунта</button>
+    <button type="button" data-auth="close">Закрыть</button>
+    <div id="auth-msg"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const API_KEY = 'AIzaSyB-iwOMkgmhYH3Hlf-EfiNeqpIM_83XaQw'; // из firebaseConfig (поле apiKey)
+  const $ = id => document.getElementById(id);
+  const store = v => { try { if (v === undefined) return localStorage.getItem('gilla_mail'); v ? localStorage.setItem('gilla_mail', v) : localStorage.removeItem('gilla_mail'); } catch (e) {} return null; };
+  const title = () => { $('auth-title').textContent = store() ? 'Вы вошли: ' + store() : 'Вход по почте'; };
+  const ERR = { EMAIL_EXISTS: 'Эта почта уже зарегистрирована', INVALID_LOGIN_CREDENTIALS: 'Неверная почта или пароль', INVALID_EMAIL: 'Неверный формат почты', MISSING_PASSWORD: 'Введите пароль', WEAK_PASSWORD: 'Пароль слишком короткий' };
+  $('btn-account').addEventListener('click', () => { title(); $('auth-msg').textContent = ''; $('auth-box').style.display = 'block'; });
+  $('auth-box').addEventListener('click', async e => {
+    const act = e.target.dataset.auth, msg = $('auth-msg');
+    if (!act) return;
+    if (act === 'close') { $('auth-box').style.display = 'none'; return; }
+    if (act === 'logout') { store(''); title(); msg.textContent = 'Вы вышли'; return; }
+    const email = $('auth-mail').value.trim(), password = $('auth-pass').value;
+    const body = act === 'sendOobCode' ? { requestType: 'PASSWORD_RESET', email } : { email, password, returnSecureToken: true };
+    msg.textContent = 'Подождите…';
+    try {
+      const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:' + act + '?key=' + API_KEY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json();
+      if (!r.ok) { const code = d.error.message.split(' ')[0]; msg.textContent = ERR[code] || 'Ошибка: ' + d.error.message; return; }
+      if (act === 'sendOobCode') { msg.textContent = 'Письмо для сброса отправлено'; return; }
+      store(d.email); $('auth-pass').value = ''; title(); msg.textContent = 'Готово';
+    } catch (err) { msg.textContent = 'Нет связи с сервером'; }
+  });
+})();
 </script>
 </body>
 </html>
