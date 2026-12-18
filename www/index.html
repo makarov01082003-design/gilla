@@ -250,6 +250,7 @@
     <!-- 3D Сцена -->
     <canvas id="game-canvas"></canvas>
     <div id="gx-vignette"></div>
+    <div id="gx-grade" style="position:fixed;inset:0;z-index:2;pointer-events:none;mix-blend-mode:soft-light;opacity:.28"></div>
 
     <!-- Выделенный слой свайп-обзора камеры (не перекрывает HUD, джойстики и меню!) -->
     <div id="touch-look-zone"></div>
@@ -456,6 +457,9 @@
                     <button type="button" data-map="ice" class="map-card rounded-xl border border-white/15 bg-slate-900/80 px-3 py-2.5 text-left text-xs font-bold text-white">🏔️ Ледяные горы<div class="text-[10px] font-medium text-slate-400">Скользкий лёд, снегопад</div></button>
                     <button type="button" data-map="lava" class="map-card rounded-xl border border-white/15 bg-slate-900/80 px-3 py-2.5 text-left text-xs font-bold text-white">🌋 Лава<div class="text-[10px] font-medium text-slate-400">Лава поднимается — лезь!</div></button>
                     <button type="button" data-map="space" class="map-card rounded-xl border border-white/15 bg-slate-900/80 px-3 py-2.5 text-left text-xs font-bold text-white">🛰️ Космостанция<div class="text-[10px] font-medium text-slate-400">Низкая гравитация</div></button>
+                    <button type="button" data-map="city" class="map-card rounded-xl border border-white/15 bg-slate-900/80 px-3 py-2.5 text-left text-xs font-bold text-white">🌃 Неон-город<div class="text-[10px] font-medium text-slate-400">Небоскрёбы, дождь, неон</div></button>
+                    <button type="button" data-map="beach" class="map-card rounded-xl border border-white/15 bg-slate-900/80 px-3 py-2.5 text-left text-xs font-bold text-white">🏝️ Тропический остров<div class="text-[10px] font-medium text-slate-400">Пальмы, маяк, не упади в воду</div></button>
+                    <button type="button" data-map="cave" class="map-card rounded-xl border border-white/15 bg-slate-900/80 px-3 py-2.5 text-left text-xs font-bold text-white">💎 Кристальная пещера<div class="text-[10px] font-medium text-slate-400">Светящиеся друзы, спираль вверх</div></button>
                 </div>
             </div>
 
@@ -1750,6 +1754,7 @@ function loadMap(id) {
     } else skyMesh.visible = false;
     updateEnvMap(cfg);
     currentSpawn = cfg.build() || cfg.spawn;
+    try { gfxPlus(id, cfg); } catch (e) { console.warn('gfxPlus', e); }
     addDetails();
     try { scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); }); } catch (e) {}
     player.gold = 0; player.crystals = 0;
@@ -3770,6 +3775,213 @@ Object.assign(MAPS.backrooms, { hop: [8, 17], r: 24, maxY: 0.6 });
 Object.assign(MAPS.islands, { hop: [8, 19], climb: 6, upBias: 0.5, r: 120 });
 Object.assign(MAPS.canyon, { hop: [14, 30], r: 90 });
 
+/* ===== GILLA+ v2: 3 новые карты + улучшенная графика ===== */
+let _glowT = null;
+function glowTex() {
+    if (_glowT) return _glowT;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.55)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    return (_glowT = new THREE.CanvasTexture(c));
+}
+// Поле частиц вокруг игрока (светлячки, дождь, пыль, споры)
+function particleField(N, sx, sy, o) {
+    const R = mulberry32(o.seed || 5), geo = new THREE.BufferGeometry(), arr = new Float32Array(N * 3), wob = o.wob || 0;
+    for (let i = 0; i < N; i++) { arr[i * 3] = (R() - 0.5) * sx; arr[i * 3 + 1] = R() * sy; arr[i * 3 + 2] = (R() - 0.5) * sx; }
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const p = new THREE.Points(geo, new THREE.PointsMaterial({ color: o.color, size: o.size, map: glowTex(), transparent: true, opacity: o.op, depthWrite: false, blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending }));
+    p.frustumCulled = false; world.add(p);
+    mapUpdaters.push((t, dt) => {
+        p.position.set(player.pos.x, player.pos.y - sy / 2, player.pos.z);
+        for (let i = 0; i < N; i++) {
+            arr[i * 3 + 1] += dt * (o.vy + Math.sin(t * 0.8 + i) * wob); arr[i * 3] += Math.sin(t * 0.5 + i * 1.7) * dt * wob;
+            if (arr[i * 3 + 1] > sy) arr[i * 3 + 1] -= sy; else if (arr[i * 3 + 1] < 0) arr[i * 3 + 1] += sy;
+        }
+        geo.attributes.position.needsUpdate = true;
+    });
+}
+
+/* ---------- 🌃 Неон-город ---------- */
+function winMat(hue) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const g = cv.getContext('2d'), R = mulberry32(hue * 7 + 1);
+    g.fillStyle = '#10121f'; g.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = R() < 0.62 ? `hsl(${hue + R() * 40},90%,${55 + R() * 20}%)` : '#1b2036'; g.fillRect(x * 32 + 5, y * 32 + 6, 22, 20); }
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+    return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.6, metalness: 0.3 });
+}
+function buildCity() {
+    const R = mulberry32(8080), wm = [180, 300, 40, 210].map(winMat), neon = [0xff2d95, 0x22d3ee, 0xa3e635, 0xfacc15].map(c => new THREE.MeshBasicMaterial({ color: c }));
+    const TXT = ['NEON', 'GILLA', 'BAR 24/7', 'ГОРИЛЛА', 'RAMEN', 'ARCADE'];
+    addBoxCollider(0, -0.5, 0, 280, 1, 280, 'concrete', mats.concrete, false, 6);
+    for (let i = -5; i <= 4; i++) for (const a of [0, 1]) {
+        const m = deco(new THREE.PlaneGeometry(a ? 270 : 0.35, a ? 0.35 : 270), neon[(i + 5) % 2], a ? 0 : i * 26 + 13, 0.03, a ? i * 26 + 13 : 0);
+        m.rotation.x = -Math.PI / 2;
+    }
+    const H = {};
+    for (let gx = -4; gx <= 4; gx++) for (let gz = -4; gz <= 4; gz++) {
+        if (!gx && !gz) continue;
+        const x = gx * 26, z = gz * 26, w = 13 + R() * 5, h = 8 + R() * 8 + (Math.abs(gx) + Math.abs(gz)) * R() * 7, k = (gx * 3 + gz * 5 + 40) % 4;
+        H[gx + ',' + gz] = { x, z, w, h };
+        addBoxCollider(x, h / 2, z, w, h, w, 'concrete', wm[k], true, 8);
+        addBoxCollider(x, h + 0.3, z, w + 0.8, 0.6, w + 0.8, 'concrete', mats.concrete);
+        deco(new THREE.BoxGeometry(w + 1, 0.22, 0.22), neon[k], x, h + 0.9, z + w / 2 + 0.4);
+        deco(new THREE.BoxGeometry(w + 1, 0.22, 0.22), neon[(k + 1) % 4], x, h + 0.9, z - w / 2 - 0.4);
+        if (R() < 0.7) addBoxCollider(x + (R() - 0.5) * w * 0.5, h + 1.4, z + (R() - 0.5) * w * 0.5, 3, 1.6, 2.2, 'metal', mats.metal);
+        if (R() < 0.5) { deco(new THREE.CylinderGeometry(0.08, 0.08, 6, 6), mats.metal, x - w * 0.3, h + 3.6, z - w * 0.3); deco(new THREE.SphereGeometry(0.25, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2244 }), x - w * 0.3, h + 6.7, z - w * 0.3); }
+        if (R() < 0.45) spawnLoot(x, h + 1.6, z + w * 0.3, R() < 0.4 ? 'crystal' : 'gold');
+        if (R() < 0.3) signBoard(TXT[(gx + gz + 40) % 6], x, h * 0.55, z + w / 2 + 0.05, 0, 6, '#240a3a');
+    }
+    for (let gx = -4; gx < 4; gx++) for (let gz = -4; gz <= 4; gz++) {
+        const a = H[gx + ',' + gz], b = H[(gx + 1) + ',' + gz];
+        if (!a || !b || R() > 0.4) continue;
+        const x1 = a.x + a.w / 2, x2 = b.x - b.w / 2;
+        addBoxCollider((x1 + x2) / 2, Math.min(a.h, b.h) - 1.5, a.z, x2 - x1 + 1, 0.5, 3.2, 'metal', mats.metal);
+    }
+    for (let i = 0; i < 10; i++) {
+        const m = deco(new THREE.BoxGeometry(4, 0.9, 1.8), neon[i % 4], 0, 0, 0), y = 35 + R() * 45, zz = (R() - 0.5) * 200, sp = (6 + R() * 10) * (i % 2 ? 1 : -1), off = R() * 300;
+        mapUpdaters.push(t => m.position.set((((t * sp + off) % 300) + 300) % 300 - 150, y, zz));
+    }
+    spawnLoot(3, 1.1, 3, 'gold'); spawnLoot(-3, 1.1, 3, 'gold'); spawnLoot(0, 1.1, -4, 'crystal');
+    return [0, 1.65, 0];
+}
+
+/* ---------- 🏝️ Тропический остров ---------- */
+function palm(x, z, h) {
+    addBoxCollider(x, h / 2, z, 1.0, h, 1.0, 'wood', mats.bark);
+    addBoxCollider(x, h + 0.2, z, 5, 0.4, 5, 'wood', mats.foliage);
+    for (let k = 0; k < 7; k++) {
+        const a = k / 7 * 6.28, c = deco(new THREE.ConeGeometry(0.35, 4.2, 5), mats.foliage, x + Math.cos(a) * 1.9, h + 0.1, z + Math.sin(a) * 1.9, true);
+        c.rotation.set(Math.sin(a) * 1.25, 0, -Math.cos(a) * 1.25);
+    }
+}
+function buildBeach() {
+    const R = mulberry32(555);
+    const water = deco(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: 0x1fa3c4, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.82 }), 0, -1.2, 0);
+    water.rotation.x = -Math.PI / 2;
+    mapUpdaters.push(t => { water.position.y = -1.2 + Math.sin(t * 0.8) * 0.12; });
+    addBoxCollider(0, -0.3, 0, 46, 1.2, 46, 'sand', mats.sand, false, 6);
+    addBoxCollider(0, 0.4, 0, 30, 1.2, 30, 'sand', mats.sand, true, 6);
+    addBoxCollider(0, 1.5, 0, 16, 2, 16, 'grass', mats.grass, true, 6);
+    // Маяк
+    let y = 1.0;
+    [[7, 9], [5.6, 8], [4.4, 7]].forEach(([w, h], i) => { addBoxCollider(-12, y + h / 2, -12, w, h, w, 'concrete', i % 2 ? mats.hazard : mats.concrete, true, 4); y += h; });
+    addBoxCollider(-12, y + 0.3, -12, 7.5, 0.6, 7.5, 'metal', mats.metal);
+    deco(new THREE.SphereGeometry(1.1, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe08a }), -12, y + 1.6, -12);
+    const lamp = new THREE.PointLight(0xffe08a, 2, 70); lamp.position.set(-12, y + 2, -12); world.add(lamp);
+    spawnLoot(-9, y + 1.3, -12, 'crystal');
+    // Пальмы на острове
+    for (let i = 0; i < 26; i++) {
+        const a = R() * 6.28, r = 10 + R() * 11, x = Math.cos(a) * r, z = Math.sin(a) * r;
+        if (Math.hypot(x + 12, z + 12) < 7 || Math.hypot(x - 12, z - 12) < 3) continue;
+        const h = 8 + R() * 6; palm(x, z, h);
+        if (i % 3 === 0) spawnLoot(x + 1.2, h + 1.1, z, i % 6 === 0 ? 'crystal' : 'gold');
+    }
+    // Острова-спутники и мостки
+    for (let i = 0; i < 8; i++) {
+        const a = i / 8 * 6.28 + R() * 0.4, r = 58 + R() * 38, cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+        addBoxCollider(cx, 0, cz, 15, 0.6, 15, 'sand', mats.sand, true, 6);
+        palm(cx + 2, cz - 2, 9 + R() * 4);
+        spawnLoot(cx - 3, 1.2, cz + 2, i % 3 === 0 ? 'crystal' : 'gold');
+        for (let c = 24; c < r - 9; c += 3.2) addBoxCollider(Math.cos(a) * c, 0, Math.sin(a) * c, 2.2, 0.3, 2.2, 'wood', mats.bark);
+    }
+    // Скальные «пальцы» в море
+    for (let i = 0; i < 6; i++) {
+        const a = R() * 6.28, r = 38 + R() * 62, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 14 + R() * 12;
+        addBoxCollider(x, h / 2 - 1, z, 5, h, 5, 'stone', mats.rock, true, 4);
+        addBoxCollider(x, h - 0.6, z, 7, 1.2, 7, 'stone', mats.rock, true, 4);
+        palm(x, z, 5); spawnLoot(x + 2, h + 1, z, 'crystal');
+    }
+    // Лодки
+    for (let i = 0; i < 3; i++) {
+        const g = new THREE.Group(), bx = Math.cos(i * 2.1 + 0.5) * 36, bz = Math.sin(i * 2.1 + 0.5) * 36;
+        g.add(new THREE.Mesh(new THREE.BoxGeometry(3.4, 1, 8), mats.bark));
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 6, 6), mats.metal); mast.position.y = 3.3; g.add(mast);
+        world.add(g); mapUpdaters.push(t => { g.position.set(bx, -0.6 + Math.sin(t * 1.1 + i) * 0.15, bz); g.rotation.set(Math.sin(t + i) * 0.04, i, Math.cos(t * 0.8 + i) * 0.05); });
+    }
+    return [12, 2.65, 12];
+}
+
+/* ---------- 💎 Кристальная пещера ---------- */
+function buildCave() {
+    const R = mulberry32(9090), cols = [0xc084fc, 0x22d3ee, 0xf472b6, 0x4ade80];
+    const cm = cols.map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.92 }));
+    addBoxCollider(0, -0.5, 0, 220, 1, 220, 'stone', mats.rock, false, 6);
+    for (const [x, z, w, d] of [[0, -100, 204, 6], [0, 100, 204, 6], [-100, 0, 6, 204], [100, 0, 6, 204]]) addBoxCollider(x, 40, z, w, 80, d, 'stone', mats.rock, false, 6);
+    addBoxCollider(0, 82, 0, 210, 4, 210, 'stone', mats.rock, false, 6);
+    const lake = deco(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, depthWrite: false }), 40, 0.06, -30);
+    lake.rotation.x = -Math.PI / 2; mapUpdaters.push(t => { lake.material.opacity = 0.3 + Math.sin(t * 1.3) * 0.08; });
+    // Сталагмиты с кристальными вершинами
+    for (let i = 0; i < 46; i++) {
+        const x = (R() - 0.5) * 180, z = (R() - 0.5) * 180;
+        if (Math.hypot(x, z) < 10) continue;
+        const h = 5 + R() * 16, w = 3 + R() * 3;
+        addBoxCollider(x, h * 0.15, z, w, h * 0.3, w, 'stone', mats.rock, true, 4);
+        addBoxCollider(x, h * 0.45, z, w * 0.66, h * 0.3, w * 0.66, 'stone', mats.rock, true, 4);
+        addBoxCollider(x, h * 0.75, z, w * 0.36, h * 0.3, w * 0.36, 'stone', mats.rock, true, 4);
+        deco(new THREE.ConeGeometry(0.5, 2 + R() * 3, 5), cm[i % 4], x, h * 0.9 + 1.2, z);
+        if (R() < 0.4) spawnLoot(x, h * 0.9 + 1.0, z + 0.9, R() < 0.35 ? 'crystal' : 'gold');
+    }
+    // Кристальные друзы на полу и свет от них
+    for (let i = 0; i < 40; i++) {
+        const x = (R() - 0.5) * 190, z = (R() - 0.5) * 190, k = i % 4;
+        for (let j = 0; j < 4; j++) { const c = deco(new THREE.ConeGeometry(0.3 + R() * 0.3, 1.5 + R() * 2.5, 5), cm[k], x + (R() - 0.5) * 1.6, 1, z + (R() - 0.5) * 1.6); c.rotation.set((R() - 0.5) * 0.7, 0, (R() - 0.5) * 0.7); }
+        if (i < 6) { const l = new THREE.PointLight(cols[k], 1.6, 34); l.position.set(x, 3, z); world.add(l); }
+    }
+    for (let i = 0; i < 50; i++) { const L = 6 + R() * 14; const s = deco(new THREE.ConeGeometry(0.8 + R() * 1.2, L, 6), mats.rock, (R() - 0.5) * 190, 80 - L / 2, (R() - 0.5) * 190); s.rotation.z = Math.PI; }
+    // Спираль парящих платформ к гигантскому кристаллу
+    let ang = 0;
+    for (let i = 0; i < 22; i++) {
+        const r = 14 + (i % 3) * 2.2; ang += 0.78; const x = Math.cos(ang) * r, z = Math.sin(ang) * r, py = 4 + i * 3;
+        addBoxCollider(x, py, z, 5, 0.8, 5, 'stone', mats.rock, true, 4);
+        deco(new THREE.ConeGeometry(0.28, 1.4, 5), cm[i % 4], x + 1.4, py + 1.1, z - 1.2);
+        if (i % 3 === 1) spawnLoot(x, py + 1.4, z, i % 2 ? 'crystal' : 'gold');
+    }
+    addBoxCollider(0, 71, 0, 12, 1, 12, 'stone', mats.rock, true, 4);
+    spawnLoot(0, 72.5, 0, 'crystal'); spawnLoot(2.5, 72.3, 0, 'gold'); spawnLoot(-2.5, 72.3, 0, 'gold');
+    const big = deco(new THREE.OctahedronGeometry(7, 0), cm[0], 0, 82 - 3, 0); big.scale.y = 2.2;
+    mapUpdaters.push(t => { big.rotation.y = t * 0.25; });
+    return [0, 1.65, 0];
+}
+
+Object.assign(MAPS, {
+    city:  { spawn: [0, 1.65, 0], bg: 0x2a0f45, fog: 0.012, hemi: [0xb9a0ff, 0x1a0a2e, 1.0], sun: 0.5, sky: ['#07021a', '#3b0f6b', '#ff6a3d'], build: buildCity, hop: [10, 26], r: 110 },
+    beach: { spawn: [12, 2.65, 12], bg: 0x9fdcf0, fog: 0.007, hemi: [0xfff7e0, 0x2a7f9e, 1.05], sun: 1.5, sky: ['#1f7fd1', '#7fd0f0', '#ffe9c4'], build: buildBeach, killY: -3, hop: [10, 24], r: 120 },
+    cave:  { spawn: [0, 1.65, 0], bg: 0x070314, fog: 0.016, hemi: [0xa78bfa, 0x1a0f3a, 1.15], sun: 0, sky: null, build: buildCave, killY: -20, hop: [10, 22], r: 95 }
+});
+
+/* ----- Улучшенная графика: свет, анизотропия, солнце, облака, частицы, ореолы лута ----- */
+function gfxPlus(id, cfg) {
+    const q = (SV && SV.set && SV.set.gfx) || 'high', lo = q === 'low', n = lo ? 0 : q === 'high' ? 1 : 0.5;
+    const LOOK = { jungle: ['#ffd27a', 1.3], canyon: ['#ff9a4d', 1.3], ice: ['#7ec8ff', 1.15], islands: ['#c4a0ff', 1.2], lava: ['#ff5a1a', 1.4], space: ['#6b7cff', 1.1], backrooms: ['#ffe27a', 1.1], city: ['#ff2d95', 1.35], beach: ['#ffd98a', 1.25], cave: ['#a855f7', 1.45] }[id] || ['#000000', 1.2];
+    renderer.toneMappingExposure = LOOK[1];
+    const grade = document.getElementById('gx-grade'); if (grade) { grade.style.background = LOOK[0]; grade.style.display = lo ? 'none' : 'block'; }
+    const an = lo ? 1 : renderer.capabilities.getMaxAnisotropy();
+    world.traverse(o => (o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []).forEach(m => ['map', 'bumpMap', 'emissiveMap'].forEach(k => { if (m[k] && m[k].anisotropy !== an) { m[k].anisotropy = an; m[k].needsUpdate = true; } })));
+    if (cfg.sun > 0 && !lo) {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: id === 'city' ? 0xff7a4a : 0xfff0c0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+        s.scale.set(130, 130, 1); world.add(s);
+        const d = new THREE.Vector3(28, 48, 22).normalize();
+        mapUpdaters.push(() => s.position.copy(player.pos).addScaledVector(d, 250));
+    }
+    if (!lo && ['jungle', 'canyon', 'ice', 'beach', 'city'].includes(id)) {
+        const R = mulberry32(id.length * 13), cl = [];
+        for (let i = 0; i < 14; i++) {
+            const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: id === 'city' ? 0x6b3a9a : 0xffffff, transparent: true, opacity: 0.28 + R() * 0.18, depthWrite: false, fog: false }));
+            s.scale.set(110 + R() * 90, 38 + R() * 20, 1); s.userData = { a: R() * 6.28, r: 90 + R() * 160, y: 95 + R() * 60, sp: 0.002 + R() * 0.003 };
+            world.add(s); cl.push(s);
+        }
+        mapUpdaters.push(t => cl.forEach(s => { const u = s.userData, a = u.a + t * u.sp; s.position.set(player.pos.x * 0.9 + Math.cos(a) * u.r, u.y, player.pos.z * 0.9 + Math.sin(a) * u.r); }));
+    }
+    const FX = { jungle: [260, '#d9f99d', 0.35, 0.12, 1.1, 1], tutorial: [200, '#d9f99d', 0.35, 0.12, 1.1, 1], canyon: [220, '#e8c79a', 0.22, 0.15, 1.8, 0], backrooms: [160, '#fff6c2', 0.07, 0.05, 0.5, 1], islands: [200, '#fbcfe8', 0.3, 0.2, 1.3, 1], city: [700, '#9bb8ff', 0.14, -28, 0, 0], cave: [240, '#d8b4fe', 0.4, 0.35, 1, 1], beach: [120, '#ffffff', 0.18, 0.1, 1.4, 1] }[id];
+    if (FX && n) particleField(Math.round(FX[0] * n), 60, id === 'city' ? 40 : 24, { color: FX[1], size: FX[2], vy: FX[3], wob: FX[4], add: !!FX[5], op: id === 'city' ? 0.5 : 0.85, seed: id.length });
+    if (!lo) lootItems.forEach(l => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: l.type === 'crystal' ? 0x38bdf8 : 0xfacc15, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+        s.scale.set(1.7, 1.7, 1); l.mesh.add(s);
+    });
+}
+
 /* ===== GILLA+ : гонки с таймером, чекпоинты и «призрак» ===== */
 // Поверхности карты, на которые можно встать (для трассы и баз «Захвата флага»). Детерминированно — одинаково у всех игроков.
 function surfaceCandidates(mapId) {
@@ -4285,7 +4497,7 @@ const GM = {
 
 /* ===== GILLA+ : кошелёк, эмоции, магазин, настройки, интерфейс ===== */
 const $id = (id) => document.getElementById(id);
-const MAP_NAMES = { jungle: '🌴 Джунгли', backrooms: '🟨 Backrooms', islands: '☁️ Острова', canyon: '🏜️ Каньон', ice: '🏔️ Ледяные горы', lava: '🌋 Лава', space: '🛰️ Космос', tutorial: '🎓 Обучение' };
+const MAP_NAMES = { jungle: '🌴 Джунгли', backrooms: '🟨 Backrooms', islands: '☁️ Острова', canyon: '🏜️ Каньон', ice: '🏔️ Ледяные горы', lava: '🌋 Лава', space: '🛰️ Космос', tutorial: '🎓 Обучение', city: '🌃 Неон-город', beach: '🏝️ Остров', cave: '💎 Кристальная пещера' };
 
 function refreshWallet() {
     $id('hud-gold').textContent = SV.gold; $id('hud-crystals').textContent = SV.crystals;
