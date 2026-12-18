@@ -13,9 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-                - name: Add icon to build script
-        run: |
-          perl -i -pe 's|(cap add ios.*)$|$1\ncp gilla-icon.png ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512\@2x.png|' build_ios.sh
+      - run: perl -i -pe 's,(cap add ios.*)$,$1\ncp gilla-icon.png ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512\@2x.png,' build_ios.sh
       - name: Build
         run: bash build_ios.sh
       - uses: actions/upload-artifact@v4
