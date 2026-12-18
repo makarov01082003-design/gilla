@@ -778,7 +778,7 @@ const audio = new GillaSoundEngine();
 /* ===== GILLA+ : сохранение прогресса и настройки ===== */
 const SAVE_KEY = 'gilla_save_v2';
 const Save = (() => {
-    const defEq = () => ({ hat: '', glasses: '', trail: '', pattern: 'none', fur: '#1f9d45' });
+    const defEq = () => ({ hat: '', glasses: '', trail: '', wrist: '', pattern: 'none', fur: '#1f9d45' });
     const defSet = () => ({ stick: 1, gyro: 1, look: 1, vol: 0.8, gfx: 'high' });
     const dayKey = () => { const t = new Date(); return t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate(); };
     let d = { v: 2, gold: 0, crystals: 0, own: {}, eq: defEq(), rec: {}, day: { d: dayKey(), gold: 0, t: {} }, tut: 0, name: '', set: defSet(), map: 'jungle' };
@@ -1095,6 +1095,59 @@ sunLight.shadow.radius = 2.5;
 scene.add(sunLight);
 
 // Материалы (цвет + bump-карта)
+/* ===== GX-LOOK: улучшенный мех (клочья, тонкие волоски, без швов) и кожа (поры, складки) ===== */
+ProceduralTextures.getGillaFur = function (hex = '#1f9d45') {
+    const S = 512, c = this.createCanvas(S, S), x = c.getContext('2d');
+    const n = parseInt(String(hex).replace('#', '').padEnd(6, '0').slice(0, 6), 16) || 0x1f9d45;
+    const br = (n >> 16) & 255, bg = (n >> 8) & 255, bb = n & 255;
+    const sh = (k, a) => `rgba(${Math.min(255, br * k) | 0},${Math.min(255, bg * k) | 0},${Math.min(255, bb * k) | 0},${a})`;
+    const R = mulberry32((br * 31 + bg * 17 + bb * 7 + 99) | 0);
+    x.fillStyle = sh(0.82, 1); x.fillRect(0, 0, S, S);
+    // крупные клочья шерсти (бесшовно)
+    for (let i = 0; i < 240; i++) {
+        const px = R() * S, py = R() * S, r = 22 + R() * 38, light = R() < 0.5, k = light ? 1.28 : 0.55;
+        for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+            const X = px + ox, Y = py + oy;
+            if (X < -r || X > S + r || Y < -r || Y > S + r) continue;
+            x.save(); x.translate(X, Y); x.scale(0.6, 1.5);
+            const g = x.createRadialGradient(0, 0, 0, 0, 0, r);
+            g.addColorStop(0, sh(k, light ? 0.2 : 0.26)); g.addColorStop(1, sh(k, 0));
+            x.fillStyle = g; x.fillRect(-r, -r, r * 2, r * 2); x.restore();
+        }
+    }
+    // волоски
+    for (let i = 0; i < 26000; i++) {
+        const px = R() * S, py = R() * S, len = 9 + R() * 20, r = R(), bx = (R() - 0.5) * 5, ex = (R() - 0.5) * 8;
+        let col;
+        if (r < 0.34) col = sh(0.42 + R() * 0.2, 0.18 + R() * 0.25);
+        else if (r < 0.74) col = sh(1.15 + R() * 0.35, 0.1 + R() * 0.2);
+        else if (r < 0.93) col = `rgba(255,255,255,${0.05 + R() * 0.1})`;
+        else col = sh(1.55, 0.35);
+        x.strokeStyle = col; x.lineWidth = 0.7 + R() * 1.1;
+        for (const ox of (px < 12 ? [0, S] : px > S - 12 ? [0, -S] : [0])) for (const oy of (py + len > S ? [0, -S] : [0])) {
+            x.beginPath(); x.moveTo(px + ox, py + oy);
+            x.quadraticCurveTo(px + ox + bx, py + oy + len / 2, px + ox + ex, py + oy + len); x.stroke();
+        }
+    }
+    return this.fin(c, true);
+};
+ProceduralTextures.getGillaSkin = function () {
+    return this.make(256, 256, (u, v) => {
+        const n = fbm(u, v, 8, 4, 3), n2 = fbm(u, v, 24, 3, 11), w = Math.abs(Math.sin((v + fbm(u, v, 4, 3, 2) * 0.3) * Math.PI * 2 * 18));
+        const k = 0.6 + n * 0.5 + (n2 - 0.5) * 0.28 - w * 0.12;
+        return [58 * k, 66 * k, 60 * k, n * 0.7 + n2 * 0.3];
+    }, (x, b, w, h) => {
+        const R = mulberry32(4242);
+        for (let i = 0; i < 170; i++) {
+            const px = R() * w, py = R() * h, l = 10 + R() * 26, cx = px + (R() - 0.5) * 14, ex = px + (R() - 0.5) * 20;
+            for (const [ctx, col, lw] of [[x, 'rgba(0,0,0,0.17)', 1], [b, 'rgba(0,0,0,0.5)', 1.3]]) {
+                ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(cx, py + l / 2, ex, py + l); ctx.stroke();
+            }
+        }
+        for (let i = 0; i < 700; i++) { x.fillStyle = 'rgba(0,0,0,0.2)'; x.fillRect(R() * w, R() * h, 1.2, 1.2); x.fillStyle = 'rgba(255,255,255,0.07)'; x.fillRect(R() * w, R() * h, 1, 1); }
+    }).map;
+};
+
 const TX = ProceduralTextures;
 const tm = (t, o = {}) => new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: o.b === undefined ? 1.4 : o.b, roughness: o.r === undefined ? 0.9 : o.r, metalness: o.m || 0 });
 const mats = {
@@ -1780,12 +1833,12 @@ function put(o, x, y, z) { o.position.set(x, y, z); return o; }
 function buildGorilla(furMat, skinMat = mats.skin) {
     const group = new THREE.Group();
     const headPivot = new THREE.Group(); headPivot.position.set(0, 0.15, 0);
-    const skull = mkSph(0.3, furMat, 1, 0.96, 1.02, 18, 14); skull.castShadow = true;
-    const crest = put(mkSph(0.17, furMat, 1, 0.8, 1.35), 0, 0.25, 0.05);
+    const skull = mkSph(0.3, furMat, 1, 1, 1, 28, 20); skull.castShadow = true;
+    // (голова теперь ровная и круглая: гребень на макушке убран)
     const face = put(mkSph(0.22, skinMat, 1, 0.94, 0.5), 0, -0.05, -0.225);
     const brow = put(mkSph(0.2, furMat, 1.12, 0.3, 0.5), 0, 0.078, -0.255);
     const mouth = put(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.014, 0.012), _blackMat), 0, -0.155, -0.322);
-    headPivot.add(skull, crest, face, brow, mouth);
+    headPivot.add(skull, face, brow, mouth);
     const pupils = [];
     for (const s of [-1, 1]) {
         headPivot.add(put(mkSph(0.052, _eyeWhite, 1, 1, 0.55, 12, 8), s * 0.095, 0.02, -0.305));
@@ -1808,7 +1861,7 @@ function buildGorilla(furMat, skinMat = mats.skin) {
         headPivot.add(put(mkSph(0.04, _blackMat, 0.5, 1, 0.3, 10, 8), s * 0.34, -0.01, 0.0));
         group.add(put(mkSph(0.2, furMat, 1, 0.8, 0.55, 20, 14), s * 0.15, -0.37, -0.16));
     }
-    for (let i = 0; i < 7; i++) headPivot.add(put(mkSph(0.045, furMat, 0.6, 1.7, 0.8, 8, 6), (i - 3) * 0.035, 0.36 - Math.abs(i - 3) * 0.018, -0.02));
+    // (торчащая шерсть на макушке убрана)
     return { group, headPivot, hatSlot, glassSlot, torso, pupils };
 }
 
@@ -1858,14 +1911,14 @@ function furTexture(hex, pattern = 'none') {
         const cv = tex.image, x = cv.getContext('2d'), R = mulberry32(pattern.length * 977 + hex.length);
         if (pattern === 'tiger') {
             for (let i = 0; i < 11; i++) {
-                const x0 = i * 48 + R() * 20; x.strokeStyle = 'rgba(10,6,2,0.62)'; x.lineWidth = 12 + R() * 10; x.lineCap = 'round';
+                const x0 = i * 48 + R() * 20; x.strokeStyle = 'rgba(10,6,2,0.78)'; x.lineWidth = 9 + R() * 11; x.lineCap = 'round'; x.shadowColor = 'rgba(10,6,2,0.6)'; x.shadowBlur = 9;
                 x.beginPath(); x.moveTo(x0, 0); x.bezierCurveTo(x0 + 30, 140, x0 - 30, 330, x0 + 10, 512); x.stroke();
             }
         } else if (pattern === 'leopard') {
             for (let i = 0; i < 46; i++) {
                 const px = R() * 512, py = R() * 512, r = 9 + R() * 12;
-                x.fillStyle = 'rgba(255,230,160,0.28)'; x.beginPath(); x.arc(px, py, r + 6, 0, 7); x.fill();
-                x.strokeStyle = 'rgba(8,6,4,0.78)'; x.lineWidth = 6; x.beginPath(); x.arc(px, py, r, 0.4, 5.6); x.stroke();
+                { const gg = x.createRadialGradient(px, py, 0, px, py, r + 8); gg.addColorStop(0, 'rgba(176,112,40,0.55)'); gg.addColorStop(0.7, 'rgba(255,214,140,0.38)'); gg.addColorStop(1, 'rgba(255,230,160,0)'); x.fillStyle = gg; x.beginPath(); x.arc(px, py, r + 8, 0, 7); x.fill(); }
+                x.strokeStyle = 'rgba(8,6,4,0.82)'; x.lineWidth = 5; x.lineCap = 'round'; for (let k = 0; k < 7; k++) { const a0 = k * 0.9 + R(), a1 = a0 + 0.55 + R() * 0.2; x.beginPath(); x.arc(px, py, r, a0, a1); x.stroke(); }
             }
         } else if (pattern === 'camo') {
             const cols = ['rgba(46,58,28,0.75)', 'rgba(96,112,52,0.7)', 'rgba(24,30,14,0.75)', 'rgba(130,112,70,0.6)'];
@@ -1885,6 +1938,13 @@ function furTexture(hex, pattern = 'none') {
             for (let i = 0; i < 220; i++) { x.fillStyle = `rgba(255,255,255,${0.4 + R() * 0.6})`; x.fillRect(R() * 512, R() * 512, 1 + R() * 2.2, 1 + R() * 2.2); }
         }
         drawExtraPattern(pattern, x, R);
+        // тонкие волоски поверх узора, чтобы он выглядел как живая шерсть
+        x.shadowBlur = 0; x.shadowColor = 'rgba(0,0,0,0)';
+        for (let i = 0; i < 9000; i++) {
+            const px = R() * 512, py = R() * 512, len = 8 + R() * 14;
+            x.strokeStyle = R() < 0.5 ? `rgba(0,0,0,${0.06 + R() * 0.1})` : `rgba(255,255,255,${0.05 + R() * 0.1})`; x.lineWidth = 0.7 + R() * 0.9;
+            x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + (R() - 0.5) * 5, py + len / 2, px + (R() - 0.5) * 6, py + len); x.stroke();
+        }
         tex.needsUpdate = true;
     }
     furCache.set(key, tex);
@@ -1950,13 +2010,77 @@ function drawExtraPattern(kind, x, R) {
     if (kind === 'hearts') for (let i = 0; i < 42; i++) { const a = R() * 512, b = R() * 512, r = 9 + R() * 11; x.fillStyle = i % 3 ? '#f43f5e' : '#fbcfe8'; x.beginPath(); x.moveTo(a, b + r); x.bezierCurveTo(a - r * 2, b - r * 0.4, a - r * 0.5, b - r * 1.6, a, b - r * 0.4); x.bezierCurveTo(a + r * 0.5, b - r * 1.6, a + r * 2, b - r * 0.4, a, b + r); x.fill(); }
 }
 
+/* ===== GX-LOOK: текстуры косметики (ткань, шлифованный металл, глянец) ===== */
+const _ctex = {};
+function _cosTex(kind) {
+    if (_ctex[kind]) return _ctex[kind];
+    const S = 128, c = ProceduralTextures.createCanvas(S, S), x = c.getContext('2d'), R = mulberry32(kind.length * 131 + 7);
+    x.fillStyle = '#f4f4f4'; x.fillRect(0, 0, S, S);
+    if (kind === 'weave') {
+        for (let i = 0; i < S; i += 4) { x.fillStyle = 'rgba(0,0,0,0.16)'; x.fillRect(i, 0, 1.5, S); x.fillStyle = 'rgba(0,0,0,0.10)'; x.fillRect(0, i + 2, S, 1.5); }
+        for (let i = 0; i < 1600; i++) { x.fillStyle = R() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.35)'; x.fillRect(R() * S, R() * S, 1, 1); }
+    } else {
+        for (let i = 0; i < 700; i++) {
+            const y = R() * S, l = 18 + R() * 70, px = R() * S;
+            x.fillStyle = R() < 0.5 ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.10)';
+            x.fillRect(px, y, l, 1); if (px + l > S) x.fillRect(px - S, y, l, 1);
+        }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(kind === 'weave' ? 4 : 2, kind === 'weave' ? 4 : 2);
+    t.encoding = THREE.sRGBEncoding;
+    return (_ctex[kind] = t);
+}
+function enhanceCosmetic(root, isGlass) {
+    try {
+        root.traverse(o => {
+            const m = o.material;
+            if (!m || !m.isMeshStandardMaterial || m._gx) return;
+            m._gx = 1;
+            if (m.emissiveIntensity > 0.5 && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.3) return; // светящиеся детали не трогаем
+            if (m.roughness <= 0.2) { m.roughness = 0.06; m.envMapIntensity = 1.8; }
+            else if (m.metalness >= 0.5) { m.map = _cosTex('brush'); m.bumpMap = m.map; m.bumpScale = 0.5; m.roughness = Math.min(m.roughness, 0.34); m.envMapIntensity = 1.4; }
+            else if (isGlass) { m.roughness = 0.3; m.envMapIntensity = 1.2; }
+            else { m.map = _cosTex('weave'); m.bumpMap = m.map; m.bumpScale = 0.8; }
+            m.needsUpdate = true;
+        });
+    } catch (e) {}
+}
+
+/* ===== GX-LOOK: браслеты на запястьях ===== */
+const _bm = (c, o) => _cm(c, Object.assign({ metalness: 0.9, roughness: 0.28 }, o || {}));
+const _glowM = (c) => new THREE.MeshBasicMaterial({ color: c });
+const _torus = (r, t) => new THREE.TorusGeometry(r, t, 12, 40);
+const _band = (r, h, mat) => { mat.side = THREE.DoubleSide; const m = _mesh(new THREE.CylinderGeometry(r, r, h, 28, 1, true), mat); m.rotation.x = Math.PI / 2; return m; };
+const _radial = (g, geo, mat, n, r, rotFix = -Math.PI / 2) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, m = _mesh(geo, mat, Math.cos(a) * r, Math.sin(a) * r, 0); m.rotation.z = a + rotFix; g.add(m); } };
+const BRACELETS = {
+    sport: { n: 'Спорт-лента', i: '⌚', p: { g: 6 }, b() { const g = new THREE.Group(); g.add(_band(0.088, 0.075, _cm(0x111827, { roughness: 0.85 })), _mesh(_torus(0.09, 0.006), _glowM(0x22d3ee), 0, 0, 0.03), _mesh(_torus(0.09, 0.006), _glowM(0x22d3ee), 0, 0, -0.03)); return g; } },
+    chain: { n: 'Цепь', i: '⛓️', p: { g: 10 }, b() { const g = new THREE.Group(), m = _bm(0xcbd5e1); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, l = _mesh(_torus(0.02, 0.006), m, Math.cos(a) * 0.09, Math.sin(a) * 0.09, 0); l.rotation.set(0, i % 2 ? Math.PI / 2 : 0, a); g.add(l); } g.add(_mesh(_ball(0.022), _bm(0xfacc15), 0, 0.1, 0)); return g; } },
+    gold: { n: 'Золото', i: '📿', p: { g: 16 }, b() { const g = new THREE.Group(), au = _bm(0xfacc15, { roughness: 0.22 }); g.add(_mesh(_torus(0.088, 0.022), au), _mesh(_torus(0.086, 0.014), au, 0, 0, 0.045), _mesh(_torus(0.086, 0.014), au, 0, 0, -0.045)); const gem = [0xef4444, 0x3b82f6, 0x22c55e, 0xe879f9]; for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; g.add(_mesh(_ball(0.02), _cm(gem[i], { metalness: 0.2, roughness: 0.1, emissive: gem[i], emissiveIntensity: 0.5 }), Math.cos(a) * 0.108, Math.sin(a) * 0.108, 0)); } return g; } },
+    spikes: { n: 'Шипы', i: '🤘', p: { c: 6 }, b() { const g = new THREE.Group(); g.add(_band(0.088, 0.06, _cm(0x1c1917, { roughness: 0.7 }))); _radial(g, new THREE.ConeGeometry(0.017, 0.06, 8), _bm(0xe2e8f0), 8, 0.115); return g; } },
+    watch: { n: 'Смарт-часы', i: '📱', p: { c: 8 }, b() { const g = new THREE.Group(); g.add(_band(0.088, 0.05, _cm(0x374151, { roughness: 0.6 })), _mesh(_box(0.1, 0.02, 0.085), _bm(0x94a3b8), 0, 0.1, 0), _mesh(_box(0.08, 0.004, 0.065), _glowM(0x38bdf8), 0, 0.112, 0)); return g; } },
+    neon: { n: 'Неон-кольца', i: '💫', p: { c: 10 }, b() { const g = new THREE.Group(); [[0xf472b6, -0.032], [0x22d3ee, 0], [0xa3e635, 0.032]].forEach(([c, z]) => g.add(_mesh(_torus(0.092, 0.011), _glowM(c), 0, 0, z))); return g; } },
+    crystal: { n: 'Кристаллы', i: '💎', p: { c: 12 }, b() { const g = new THREE.Group(); g.add(_mesh(_torus(0.088, 0.016), _bm(0xe2e8f0))); _radial(g, new THREE.OctahedronGeometry(0.032), _cm(0x38bdf8, { metalness: 0.2, roughness: 0.15, emissive: 0x0ea5e9, emissiveIntensity: 0.9 }), 6, 0.108, 0); return g; } }
+};
+function applyBracelets(arm, id) {
+    try {
+        if (!arm || !arm.userData || !arm.userData.hand) return;
+        id = id || '';
+        if (arm._brKey === id) return;
+        arm._brKey = id;
+        const hand = arm.userData.hand;
+        if (arm._br) { arm._br.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); hand.remove(arm._br); arm._br = null; }
+        if (id && BRACELETS[id]) { const g = BRACELETS[id].b(); enhanceCosmetic(g, false); g.position.set(0, 0, -0.25); hand.add(g); arm._br = g; }
+    } catch (e) {}
+}
+
 function applyCosmetics(body, hat, glasses) {
     const key = hat + '|' + glasses;
     if (body._csKey === key) return;
     body._csKey = key;
     for (const [slot, cat, id] of [[body.hatSlot, HATS, hat], [body.glassSlot, GLASSES, glasses]]) {
         while (slot.children.length) { const o = slot.children[0]; o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); slot.remove(o); }
-        if (id && cat[id]) { slot.add(cat[id].b()); decorate(slot, id); }
+        if (id && cat[id]) { slot.add(cat[id].b()); decorate(slot, id); enhanceCosmetic(slot, cat === GLASSES); }
     }
 }
 
@@ -1986,6 +2110,19 @@ const _trailTex = (() => {
     x.fillStyle = g; x.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
 })();
+/* GX-LOOK: спрайты шлейфов — звёздочки и горячие угольки */
+const _mkSpr = (fn) => { const c = ProceduralTextures.createCanvas(64, 64), x = c.getContext('2d'); fn(x); return new THREE.CanvasTexture(c); };
+const _sprStar = _mkSpr(x => {
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 30); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(255,255,255,0.95)'; x.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? 5 : 30; x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+    x.closePath(); x.fill();
+});
+const _sprEmber = _mkSpr(x => {
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 30); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.15, 'rgba(255,255,255,0.9)'); g.addColorStop(0.5, 'rgba(255,255,255,0.32)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+});
+const TRAIL_SPR = { galaxy: _sprStar, gold: _sprStar, ice: _sprStar, rainbow: _sprStar, candy: _sprStar, fire: _sprEmber, lava: _sprEmber, toxic: _sprEmber };
 const _tc = new THREE.Color();
 function trailColor(kind, f, t, i, out) {
     switch (kind) {
@@ -2003,16 +2140,16 @@ function trailColor(kind, f, t, i, out) {
 }
 class HandTrail {
     constructor() {
-        this.n = 28; this.kind = ''; this.head = 0; this.acc = 0;
+        this.n = 40; this.kind = ''; this.head = 0; this.acc = 0;
         this.pos = new Float32Array(this.n * 3); this.col = new Float32Array(this.n * 3); this.age = new Float32Array(this.n).fill(99);
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
         g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
-        this.pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.2, map: _trailTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
+        this.pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.25, map: _trailTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
         this.pts.frustumCulled = false; this.pts.visible = false;
         scene.add(this.pts);
     }
-    setKind(k) { this.kind = k || ''; this.pts.visible = !!k; if (!k) this.age.fill(99); }
+    setKind(k) { this.kind = k || ''; this.pts.visible = !!k; if (!k) this.age.fill(99); const sp = TRAIL_SPR[k] || _trailTex; if (this.pts.material.map !== sp) { this.pts.material.map = sp; this.pts.material.needsUpdate = true; } }
     update(dt, p, t) {
         if (!this.kind) return;
         this.acc += dt;
@@ -2024,7 +2161,7 @@ class HandTrail {
         }
         for (let i = 0; i < this.n; i++) {
             this.age[i] += dt;
-            const f = Math.max(0, 1 - this.age[i] / 0.65);
+            const f = Math.max(0, 1 - this.age[i] / 0.8);
             trailColor(this.kind, f, t, i, _tc);
             this.col[i * 3] = _tc.r * f; this.col[i * 3 + 1] = _tc.g * f; this.col[i * 3 + 2] = _tc.b * f;
         }
@@ -2085,7 +2222,7 @@ function getCameraQuaternion() {
 
 // Положение ладони относительно тела в системе «только поворот по yaw» (взгляд вверх/вниз руки не двигает)
 function handLocalOffset(isLeft, sx, sy, out) {
-    return out.set((isLeft ? -1 : 1) * 0.42 + sx * 0.56, -0.58 - sy * 0.78, -0.68 + sy * 0.44);
+    return out.set((isLeft ? -1 : 1) * 0.42 + sx * 0.56, -0.38 - sy * 0.78, -0.68 + sy * 0.44);
 }
 
 
@@ -3080,6 +3217,7 @@ class GillaMultiplayerManager {
         }
         if (remote.furColor !== fur || remote.pattern !== pat) { remote.furColor = fur; remote.pattern = pat; remote.furMat.map = furTexture(fur, pat); remote.furMat.needsUpdate = true; }
         applyCosmetics(remote.body, cs[0] || '', cs[1] || '');
+        applyBracelets(remote.leftArm, cs[3] || ''); applyBracelets(remote.rightArm, cs[3] || '');
         const tk = cs[2] || '';
         if (tk !== remote.trailKind) {
             remote.trailKind = tk;
@@ -4575,9 +4713,11 @@ function applyEquip() {
     applyCosmetics(mirrorBody, SV.eq.hat, SV.eq.glasses);
     if (Preview.body) applyCosmetics(Preview.body, SV.eq.hat, SV.eq.glasses);
     GX.trailL.setKind(SV.eq.trail); GX.trailR.setKind(SV.eq.trail);
+    applyBracelets(leftArmMesh, SV.eq.wrist); applyBracelets(rightArmMesh, SV.eq.wrist);
+    if (Preview.arms) Preview.arms.forEach(a => applyBracelets(a, SV.eq.wrist));
     multiplayer.setFurColor(SV.eq.fur);
 }
-const csString = () => [SV.eq.hat, SV.eq.glasses, SV.eq.trail].join('|');
+const csString = () => [SV.eq.hat, SV.eq.glasses, SV.eq.trail, SV.eq.wrist].join('|');
 
 /* ----- Превью гориллы в магазине (рисуется в маленький canvas) ----- */
 const Preview = {
@@ -4593,7 +4733,7 @@ const Preview = {
         this.cam.position.set(0, -0.1, 3.4); this.cam.lookAt(0, -0.2, 0);
         this.rt = new THREE.WebGLRenderTarget(this.W, this.H); this.rt.texture.encoding = THREE.sRGBEncoding;
         this.buf = new Uint8Array(this.W * this.H * 4); this.img = this.ctx.createImageData(this.W, this.H);
-        applyCosmetics(this.body, SV.eq.hat, SV.eq.glasses);
+        applyCosmetics(this.body, SV.eq.hat, SV.eq.glasses); if (this.arms) this.arms.forEach(a => applyBracelets(a, SV.eq.wrist));
     }
 };
 function previewActive() { const d = $id('shop-det'); return d && d.open && $id('modal-overlay').style.display !== 'none' && Preview.body; }
@@ -4612,16 +4752,17 @@ function renderPreview(now) {
 }
 
 /* ----- Магазин ----- */
-const SHOP_TABS = [['hat', '🎩 Шапки'], ['glasses', '👓 Очки'], ['trail', '✨ Шлейфы'], ['fur', '🎨 Мех'], ['pattern', '🐯 Узоры']];
+const SHOP_TABS = [['hat', '🎩 Шапки'], ['glasses', '👓 Очки'], ['wrist', '💍 Браслеты'], ['trail', '✨ Шлейфы'], ['fur', '🎨 Мех'], ['pattern', '🐯 Узоры']];
 let shopTab = 'hat';
 function shopItems(tab) {
+    if (tab === 'wrist') return [{ id: '', n: 'Без браслетов', i: '🚫', free: 1 }].concat(Object.entries(BRACELETS).map(([k, v]) => ({ id: k, n: v.n, i: v.i, p: v.p })));
     if (tab === 'hat') return [{ id: '', n: 'Без шапки', i: '🚫', free: 1 }].concat(Object.entries(HATS).map(([k, v]) => ({ id: k, n: v.n, i: v.i, p: v.p })));
     if (tab === 'glasses') return [{ id: '', n: 'Без очков', i: '🚫', free: 1 }].concat(Object.entries(GLASSES).map(([k, v]) => ({ id: k, n: v.n, i: v.i, p: v.p })));
     if (tab === 'trail') return [{ id: '', n: 'Без шлейфа', i: '🚫', free: 1 }].concat(Object.entries(TRAILS).map(([k, v]) => ({ id: k, n: v.n, i: v.i, p: v.p })));
     if (tab === 'fur') return FUR_PREMIUM.map(f => ({ id: f.hex, n: f.n, sw: f.hex, p: f.p }));
     return [{ id: 'none', n: 'Без узора', i: '🚫', free: 1 }].concat(Object.entries(PATTERNS).map(([k, v]) => ({ id: k, n: v.n, i: v.i, p: v.p })));
 }
-const eqKey = (tab) => tab === 'hat' ? 'hat' : tab === 'glasses' ? 'glasses' : tab === 'trail' ? 'trail' : tab === 'fur' ? 'fur' : 'pattern';
+const eqKey = (tab) => tab === 'hat' ? 'hat' : tab === 'wrist' ? 'wrist' : tab === 'glasses' ? 'glasses' : tab === 'trail' ? 'trail' : tab === 'fur' ? 'fur' : 'pattern';
 const priceText = (p) => p.g ? p.g + ' 🪙' : p.c + ' 💎';
 function renderShop() {
     $id('shop-tabs').innerHTML = SHOP_TABS.map(([k, n]) => `<button type="button" class="gx-btn ${k === shopTab ? 'sel' : ''}" data-tab="${k}">${n}</button>`).join('');
