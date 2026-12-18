@@ -246,6 +246,28 @@
     </style>
 </head>
 <body>
+    <!-- MK studio: заставка при каждом запуске (5 секунд) + фикс панели чата -->
+    <style>
+        #mk-splash { position: fixed; inset: 0; z-index: 2147483000; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity .6s ease; touch-action: none; }
+        #mk-splash .mk-t { color: #fff; font: 800 clamp(34px, 9vw, 72px)/1 'Segoe UI', system-ui, -apple-system, sans-serif; letter-spacing: .14em; text-shadow: 0 0 28px rgba(255, 255, 255, .35); animation: mkIn 1.4s ease both; }
+        #mk-splash .mk-b { position: absolute; left: 50%; bottom: max(34px, env(safe-area-inset-bottom)); width: min(360px, 70vw); height: 5px; border-radius: 5px; background: rgba(255, 255, 255, .14); overflow: hidden; transform: translateX(-50%); }
+        #mk-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #10b981, #fff); transform: scaleX(0); transform-origin: left center; border-radius: 5px; box-shadow: 0 0 12px rgba(16, 185, 129, .7); }
+        @keyframes mkIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+        /* панель чата больше не уходит за границы экрана: прижата к верху, прокручивается */
+        #emote-panel { bottom: auto !important; top: 56px !important; left: calc(10px + env(safe-area-inset-left, 0px)) !important; width: min(20rem, 52vw) !important; max-height: calc(100vh - 66px); max-height: calc(100dvh - 66px); overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px !important; }
+        #vc-fab { display: none; position: fixed; top: 64px; left: calc(10px + env(safe-area-inset-left, 0px)); z-index: 35; width: 44px; height: 44px; border-radius: 50%; align-items: center; justify-content: center; font-size: 20px; border: 1px solid rgba(255, 255, 255, .25); color: #fff; background: rgba(15, 23, 42, .8); }
+    </style>
+    <div id="mk-splash"><div class="mk-t">MK studio</div><div class="mk-b"><div id="mk-bar"></div></div></div>
+    <script>
+        (function () {
+            var s = document.getElementById('mk-splash'), bar = document.getElementById('mk-bar'), t0 = performance.now(), D = 5000;
+            function done() { s.style.opacity = '0'; s.style.pointerEvents = 'none'; setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 700); }
+            function frame() { var p = Math.min(1, (performance.now() - t0) / D); bar.style.transform = 'scaleX(' + p + ')'; if (p < 1) requestAnimationFrame(frame); else done(); }
+            requestAnimationFrame(frame);
+            setTimeout(function () { if (s.parentNode) done(); }, D + 400);
+        })();
+    </script>
+    <button id="vc-fab" type="button" title="Микрофон">🔇</button>
     <div id="rotate-lock"><div class="ph">📱</div><div style="font-weight:900;font-size:20px">Переверните телефон</div><div style="color:#94a3b8;font-size:13px">GILLA 3D играется только в горизонтальном положении</div></div>
     <!-- 3D Сцена -->
     <canvas id="game-canvas"></canvas>
@@ -469,6 +491,18 @@
                 <div class="gx-h"><span>🎮 Режим игры</span><span class="gx-dim">онлайн-режимы запускает хозяин комнаты</span></div>
                 <div id="menu-modes" class="gx-modes"></div>
                 <button id="btn-tutorial" type="button" class="gx-btn" style="width:100%;margin-top:8px">🎓 Обучение для новичков (+10 🪙 за прохождение)</button>
+            </div>
+            <div class="gx-card" id="voice-card">
+                <div class="gx-h"><span>🎙️ Голосовой чат</span><span class="gx-dim" id="vc-status"></span></div>
+                <div class="gx-tabs">
+                    <button id="vc-listen" type="button" class="gx-btn">🔊 Слышать: вкл</button>
+                    <button id="vc-mic" type="button" class="gx-btn">🎙️ Микрофон: выкл</button>
+                </div>
+                <div class="gx-set"><label>Твой голос</label></div>
+                <div id="vc-voices" class="gx-tabs"></div>
+                <button id="vc-test" type="button" class="gx-btn" style="width:100%">🎧 Послушать себя (лучше в наушниках)</button>
+                <div class="gx-set"><label for="vc-vol">Громкость голосов игроков</label><b id="vc-vol-v"></b></div><input id="vc-vol" type="range" min="0" max="1" step="0.05" class="gilla-slider">
+                <p class="gx-dim" style="margin-top:6px">Голос слышат игроки в твоей комнате (онлайн-режим). Чем ближе игрок, тем громче.</p>
             </div>
             <details id="rooms-det" class="gx-card gx-det"><summary>🚪 Список комнат</summary><div class="gx-body"><div id="rooms-list"></div><button id="btn-rooms-refresh" type="button" class="gx-btn" style="margin-top:8px">🔄 Обновить</button></div></details>
             <details id="shop-det" class="gx-card gx-det"><summary>🛍️ Магазин косметики <span class="gx-bal">🪙 <b id="shop-gold">0</b> · 💎 <b id="shop-crystals">0</b></span></summary><div class="gx-body">
@@ -779,7 +813,7 @@ const audio = new GillaSoundEngine();
 const SAVE_KEY = 'gilla_save_v2';
 const Save = (() => {
     const defEq = () => ({ hat: '', glasses: '', trail: '', wrist: '', pattern: 'none', fur: '#1f9d45' });
-    const defSet = () => ({ stick: 1, gyro: 1, look: 1, vol: 0.8, gfx: 'high' });
+    const defSet = () => ({ stick: 1, gyro: 1, look: 1, vol: 0.8, gfx: 'high', vcOn: 1, vcVoice: 'normal', vcVol: 1 });
     const dayKey = () => { const t = new Date(); return t.getFullYear() + '-' + (t.getMonth() + 1) + '-' + t.getDate(); };
     let d = { v: 2, gold: 0, crystals: 0, own: {}, eq: defEq(), rec: {}, day: { d: dayKey(), gold: 0, t: {} }, tut: 0, name: '', set: defSet(), map: 'jungle' };
     try {
@@ -4707,6 +4741,164 @@ const GX = {
         if (previewActive()) renderPreview(now);
     }
 };
+
+/* ===== ГОЛОСОВОЙ ЧАТ: звонки PeerJS + смена голоса (эффекты на Web Audio) ===== */
+const VC = (() => {
+    const PRESETS = {
+        normal: { n: 'Обычный', i: '🙂', ratio: 1 },
+        gorilla: { n: 'Горилла', i: '🦍', ratio: 0.64, lp: 3000, gain: 1.5 },
+        monster: { n: 'Монстр', i: '👹', ratio: 0.5, lp: 2200, echo: 0.1, gain: 1.6 },
+        chip: { n: 'Бурундук', i: '🐿️', ratio: 1.6, gain: 1 },
+        robot: { n: 'Робот', i: '🤖', ratio: 0.9, ring: 55, gain: 1.4 },
+        alien: { n: 'Пришелец', i: '👽', ratio: 1.25, ring: 28, gain: 1.3 },
+        echo: { n: 'Эхо', i: '🌀', ratio: 1, echo: 0.28, gain: 1 }
+    };
+    let ctx = null, dest = null, inGain = null, testGain = null, chainNodes = [], micStream = null, micSrc = null, micOn = false, testing = false, testTimer = 0, curPeer = null;
+    const calls = new Map(), audios = new Map();
+    const toast = (t) => { try { showToast(t, 'text-amber-300 border-amber-500/40'); } catch (e) {} };
+
+    // сдвиг тона (два окна с плавным перекрытием) — работает даже на iOS без AudioWorklet
+    function makePitch(ratio) {
+        const sp = ctx.createScriptProcessor(2048, 1, 1), W = 2048, N = 8192, buf = new Float32Array(N), inc = (1 - ratio) / W;
+        let w = 0, phase = 0;
+        const tap = (d) => { let r = w - d; while (r < 0) r += N; const i0 = Math.floor(r) % N, i1 = (i0 + 1) % N; return buf[i0] + (buf[i1] - buf[i0]) * (r - Math.floor(r)); };
+        sp.onaudioprocess = (e) => {
+            const inp = e.inputBuffer.getChannelData(0), out = e.outputBuffer.getChannelData(0);
+            for (let i = 0; i < inp.length; i++) {
+                buf[w] = inp[i];
+                const p1 = phase, p2 = (phase + 0.5) % 1;
+                out[i] = tap(p1 * W + 1) * (0.5 - 0.5 * Math.cos(6.2831853 * p1)) + tap(p2 * W + 1) * (0.5 - 0.5 * Math.cos(6.2831853 * p2));
+                w = (w + 1) % N;
+                phase += inc; if (phase >= 1) phase -= 1; else if (phase < 0) phase += 1;
+            }
+        };
+        return sp;
+    }
+    function killChain() {
+        try { inGain.disconnect(); } catch (e) {}
+        chainNodes.forEach(n => { try { n.onaudioprocess = null; } catch (e) {} try { if (n.stop) n.stop(); } catch (e) {} try { n.disconnect(); } catch (e) {} });
+        chainNodes = [];
+    }
+    function buildChain() {
+        killChain();
+        const p = PRESETS[SV.set.vcVoice] || PRESETS.normal, add = (n) => { chainNodes.push(n); return n; };
+        let node = inGain;
+        if (p.ratio !== 1) { const sp = add(makePitch(p.ratio)); node.connect(sp); node = sp; }
+        if (p.lp) { const f = add(ctx.createBiquadFilter()); f.type = 'lowpass'; f.frequency.value = p.lp; node.connect(f); node = f; }
+        if (p.ring) { const rm = add(ctx.createGain()); rm.gain.value = 0; const osc = add(ctx.createOscillator()); osc.type = 'sine'; osc.frequency.value = p.ring; osc.connect(rm.gain); osc.start(); node.connect(rm); node = rm; }
+        const out = add(ctx.createGain()); out.gain.value = p.gain || 1; node.connect(out);
+        const fin = add(ctx.createGain()); out.connect(fin);
+        if (p.echo) { const d = add(ctx.createDelay(1)), fb = add(ctx.createGain()), wet = add(ctx.createGain()); d.delayTime.value = 0.23; fb.gain.value = 0.38; wet.gain.value = 0.5 + p.echo; out.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(fin); }
+        fin.connect(dest); fin.connect(testGain);
+    }
+    function ensureCtx() {
+        if (ctx) { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); return true; }
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            ctx = new AC();
+            dest = ctx.createMediaStreamDestination();
+            inGain = ctx.createGain();
+            testGain = ctx.createGain(); testGain.gain.value = 0; testGain.connect(ctx.destination);
+            buildChain();
+            for (const uid of [...calls.keys()]) dropCall(uid); // перезвоним со стримом
+            return true;
+        } catch (e) { ctx = null; return false; }
+    }
+    async function setMic(on) {
+        if (on === micOn) return micOn;
+        if (on) {
+            if (!ensureCtx()) { toast('🎙️ Аудио не поддерживается на этом устройстве'); return false; }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('🎙️ Микрофон недоступен на этом устройстве'); return false; }
+            try {
+                micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+                micSrc = ctx.createMediaStreamSource(micStream); micSrc.connect(inGain); micOn = true;
+            } catch (e) { micOn = false; toast('🎙️ Нет доступа к микрофону — разрешите его в настройках'); }
+        } else {
+            try { if (micSrc) micSrc.disconnect(); } catch (e) {}
+            try { if (micStream) micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+            micSrc = null; micStream = null; micOn = false;
+            if (testing) setTest(false);
+        }
+        refreshUI();
+        return micOn;
+    }
+    function setTest(on) {
+        if (on && !micOn) { toast('Сначала включи микрофон'); return; }
+        testing = !!on; if (testGain) testGain.gain.value = on ? 1 : 0;
+        clearTimeout(testTimer); if (on) testTimer = setTimeout(() => setTest(false), 8000);
+        refreshUI();
+    }
+
+    function playStream(uid, stream) {
+        let a = audios.get(uid);
+        if (!a) { a = document.createElement('audio'); a.autoplay = true; a.setAttribute('playsinline', ''); a.style.display = 'none'; document.body.appendChild(a); audios.set(uid, a); }
+        a.srcObject = stream; a.muted = !SV.set.vcOn; a.volume = Math.max(0, Math.min(1, SV.set.vcVol));
+        const pr = a.play(); if (pr && pr.catch) pr.catch(() => {});
+    }
+    function dropCall(uid) {
+        const c = calls.get(uid); if (c) { calls.delete(uid); try { c.close(); } catch (e) {} }
+        const a = audios.get(uid); if (a) { audios.delete(uid); try { a.pause(); a.srcObject = null; a.remove(); } catch (e) {} }
+    }
+    function wire(call) {
+        const uid = call.peer, old = calls.get(uid);
+        if (old && old !== call) { try { old.close(); } catch (e) {} }
+        calls.set(uid, call); call._t0 = performance.now();
+        call.on('stream', (s) => playStream(uid, s));
+        call.on('close', () => { if (calls.get(uid) === call) dropCall(uid); });
+        call.on('error', () => { if (calls.get(uid) === call) dropCall(uid); });
+    }
+    function tick() {
+        try {
+            const mp = multiplayer;
+            if (mp.peer !== curPeer) { for (const uid of [...calls.keys()]) dropCall(uid); curPeer = mp.peer; }
+            if (!mp.peer || !mp.connected || !mp.userId) return;
+            if (!mp.peer._vcOn) { mp.peer._vcOn = true; mp.peer.on('call', (call) => { try { call.answer(dest ? dest.stream : undefined); } catch (e) {} wire(call); }); }
+            if (!ctx) return;
+            const now = performance.now();
+            for (const uid of mp.remotePlayers.keys()) {
+                const c = calls.get(uid);
+                if (c && (c.open || now - c._t0 < 9000)) continue;
+                if (c) dropCall(uid);
+                if (mp.userId < uid) { try { const call = mp.peer.call(uid, dest.stream); if (call) wire(call); } catch (e) {} }
+            }
+            for (const uid of [...calls.keys()]) if (!mp.remotePlayers.has(uid)) dropCall(uid);
+            for (const [uid, a] of audios) {
+                const r = mp.remotePlayers.get(uid); if (!r) continue;
+                const d = r.group.position.distanceTo(player.pos), k = d < 15 ? 1 : Math.max(0, 1 - (d - 15) / 45);
+                a.volume = Math.max(0, Math.min(1, SV.set.vcVol * k)); a.muted = !SV.set.vcOn;
+            }
+        } catch (e) {}
+    }
+
+    function refreshUI() {
+        const L = $id('vc-listen'); if (!L) return;
+        const M = $id('vc-mic'), V = $id('vc-voices'), F = $id('vc-fab'), T = $id('vc-test'), p = PRESETS[SV.set.vcVoice] || PRESETS.normal;
+        L.textContent = '🔊 Слышать: ' + (SV.set.vcOn ? 'вкл' : 'выкл'); L.classList.toggle('sel', !!SV.set.vcOn);
+        M.textContent = '🎙️ Микрофон: ' + (micOn ? 'вкл' : 'выкл'); M.classList.toggle('sel', micOn);
+        $id('vc-status').textContent = micOn ? 'говоришь: ' + p.i + ' ' + p.n : (SV.set.vcOn ? 'слушаешь комнату' : 'выключен');
+        V.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.v === SV.set.vcVoice));
+        T.textContent = testing ? '⏹ Остановить прослушивание' : '🎧 Послушать себя (лучше в наушниках)';
+        $id('vc-vol-v').textContent = Math.round(SV.set.vcVol * 100) + '%';
+        F.style.display = (SV.set.vcOn || micOn) ? 'flex' : 'none';
+        F.textContent = micOn ? '🎙️' : '🔇'; F.style.background = micOn ? 'rgba(16,185,129,.85)' : 'rgba(15,23,42,.8)';
+    }
+    function bind() {
+        const V = $id('vc-voices'); if (!V) return;
+        V.innerHTML = Object.entries(PRESETS).map(([k, v]) => `<button type="button" class="gx-btn" data-v="${k}">${v.i} ${v.n}</button>`).join('');
+        V.querySelectorAll('button').forEach(b => b.onclick = () => { SV.set.vcVoice = b.dataset.v; Save.save(); if (ctx) buildChain(); refreshUI(); });
+        $id('vc-listen').onclick = () => { ensureCtx(); SV.set.vcOn = SV.set.vcOn ? 0 : 1; Save.save(); refreshUI(); };
+        $id('vc-mic').onclick = () => setMic(!micOn);
+        $id('vc-fab').onclick = () => setMic(!micOn);
+        $id('vc-test').onclick = () => setTest(!testing);
+        const vol = $id('vc-vol'); vol.value = SV.set.vcVol;
+        vol.oninput = () => { SV.set.vcVol = +vol.value; Save.save(); refreshUI(); };
+        refreshUI();
+    }
+    bind();
+    ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { ensureCtx(); }, { once: true, passive: true }));
+    setInterval(tick, 1500);
+    return { setMic, ensureCtx, PRESETS };
+})();
 
 /* ----- Применение косметики ----- */
 function applyEquip() {
